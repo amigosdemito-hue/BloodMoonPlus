@@ -38,13 +38,8 @@ public final class BossManager {
                    Map<EquipmentSlot, Material> equipment, List<Ability> abilities, String lootTable,
                    String topTable, boolean announce, int exp,
                    double enrageAt, double enrageCooldown, double enrageDamage,
-                   boolean powered) {
-        /** Jefe que invoca esbirros (SUMMON o SWARM). Solo estos frenan las oleadas mientras
-         *  vivan: son los únicos que necesitan el hueco del pozo para sus invocaciones. */
-        boolean summonsMinions() {
-            return abilities.stream().anyMatch(a -> "SUMMON".equals(a.type()) || "SWARM".equals(a.type()));
-        }
-    }
+                   boolean powered) {}
+
 
     record Spawn(String boss, int delay, double chance, double minDifficulty, int count, boolean scaleCount) {}
 
@@ -353,17 +348,6 @@ public final class BossManager {
         // no suma nada aquí: solo sus esbirros, que nacen por spawnMinion.
         alive.put(le.getUniqueId(), new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
         return true;
-    }
-
-    /** ¿Hay un jefe con esbirros vivo en ese mundo? Mientras lo haya no caen oleadas: el hueco
-     *  del pozo es para sus invocaciones. Un jefe que no invoca no frena la horda. */
-    boolean anySummonerAlive(World world) {
-        if (world == null) return false;
-        for (Instance bi : alive.values()) {
-            if (!bi.def.summonsMinions() || !world.equals(bi.world)) continue;
-            if (Bukkit.getEntity(bi.id) instanceof LivingEntity le && !le.isDead() && le.isValid()) return true;
-        }
-        return false;
     }
 
     // ------------------------------------------------------------------ tick de habilidades y barras

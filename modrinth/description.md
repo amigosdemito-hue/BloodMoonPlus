@@ -25,7 +25,7 @@ Built to run smoothly on **40+ player** servers without changing the gameplay.
 - **⚔️ ExcellentEnchants integration**: every item ships vanilla enchantments at their max (level 5 on legendary and mythic gear, e.g. Protection 5) plus EE enchantments (`thunder`, `vampire`, `electrified_arrows`, `dragon_heart`…), with EE's own per-level chance settings. No custom ability engine. **ExcellentEnchants has been a
 `softdepend` since 1.0.3-beta**: without it the plugin still starts, but new gear is created with
 vanilla enchantments only.
-- **🌊 Waves every 30 s** — 7 mobs per horde, no growth wave after wave: up to 40 alive per player (bosses included) and 1000 server-wide.
+- **🌊 Waves every 30 s** — 10 mobs per horde, no growth wave after wave: up to 40 alive per player (bosses excluded from that cap) and 1000 server-wide.
 - **🌫️ Immersion** — red fog, lightning when hordes/bosses appear, ambient sounds and periodic announcements. No rain, but thunder.
 - **📊 Stats & survivors** — who survived, who dealt the most damage, rankings and MVP rewards, all counted from real participation time instead of estimates.
 - **🔌 Optional integrations** with PlaceholderAPI, Multiverse-Core and WorldGuard (MythicMobs as an alternative boss mode).

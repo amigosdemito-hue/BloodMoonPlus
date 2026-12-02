@@ -36,14 +36,24 @@ final class ConfigUpdater {
 
     /** Versión del juego de claves de config.yml que trae esta build. Súbela cuando añadas
      *  claves nuevas al config.yml del JAR. */
-    static final int CONFIG_CONTENT_VERSION = 2;
+    static final int CONFIG_CONTENT_VERSION = 4;
+
+    /** Valores por defecto que esta build sube cuando el servidor aún tiene el anterior EXACTO
+     *  (clave → {valor viejo, valor nuevo}). Si el admin ya lo cambió, no se toca: así un servidor
+     *  con la horda de 7 pasa a la de 10 sin editar el archivo a mano. */
+    private static final Map<String, int[]> PROMOTED_DEFAULTS = new LinkedHashMap<>();
+
+    static {
+        PROMOTED_DEFAULTS.put("horde.base-size", new int[]{7, 10});
+        PROMOTED_DEFAULTS.put("horde.wave-max-size", new int[]{7, 10});
+    }
 
     /** Tope de inserciones por arranque: una config absurda no puede colgar el arranque. */
     private static final int MAX_INSERTIONS = 500;
 
     /** Resultado de la fusión: el texto nuevo y las claves añadidas. {@code text == null} =
      *  no se puede/né debe escribir (YAML roto o validación fallida). */
-    record Result(String text, List<String> added, int version) {}
+    record Result(String text, List<String> added, List<String> promoted, int version) {}
 
     private ConfigUpdater() {}
 
@@ -74,7 +84,7 @@ final class ConfigUpdater {
                     + " regenere con los valores por defecto).");
             return;
         }
-        if (result.added().isEmpty()) return;
+        if (result.added().isEmpty() && result.promoted().isEmpty()) return;
         File backup = new File(plugin.getDataFolder(), "config.yml.pre-v" + result.version() + ".bak");
         if (!backup.exists()) {
             try {
@@ -91,9 +101,15 @@ final class ConfigUpdater {
             plugin.getLogger().warning("No se pudo guardar config.yml: " + ex.getMessage());
             return;
         }
-        plugin.getLogger().info("config.yml: " + result.added().size() + " clave(s) nueva(s)"
-                + " añadida(s) (contenido v" + result.version() + "): "
-                + String.join(", ", result.added()) + ". Copia anterior: " + backup.getName()
+        StringBuilder msg = new StringBuilder("config.yml: contenido v" + result.version());
+        if (!result.added().isEmpty()) {
+            msg.append("; ").append(result.added().size()).append(" clave(s) nueva(s): ")
+                    .append(String.join(", ", result.added()));
+        }
+        if (!result.promoted().isEmpty()) {
+            msg.append("; valores al día: ").append(String.join(", ", result.promoted()));
+        }
+        plugin.getLogger().info(msg + ". Copia anterior: " + backup.getName()
                 + ". Tus valores y comentarios siguen intactos.");
     }
 
@@ -108,10 +124,11 @@ final class ConfigUpdater {
 
         int bundledVersion = Math.max(CONFIG_CONTENT_VERSION, versionOf(bundled));
         int userVersion = versionOf(user);
-        if (userVersion >= bundledVersion) return new Result(userText, List.of(), userVersion);
+        if (userVersion >= bundledVersion) return new Result(userText, List.of(), List.of(), userVersion);
 
         Map<String, Node> theirs = parse(bundled);
         List<String> added = new ArrayList<>();
+        List<String> promoted = new ArrayList<>();
         List<String> lines = new ArrayList<>(user);
         try {
             for (int guard = 0; guard < MAX_INSERTIONS; guard++) {
@@ -131,13 +148,14 @@ final class ConfigUpdater {
         } catch (RuntimeException ex) {
             return null;
         }
-        if (added.isEmpty()) return new Result(userText, List.of(), userVersion);
+        lines = promoteDefaults(lines, promoted);
+        if (added.isEmpty() && promoted.isEmpty()) return new Result(userText, List.of(), List.of(), userVersion);
 
         lines = withVersion(lines, bundledVersion);
         String merged = String.join(eol, lines);
         if (userText.endsWith("\n")) merged = merged + eol;
-        if (!valid(userText, merged, theirs)) return null;
-        return new Result(merged, added, bundledVersion);
+        if (!valid(userText, merged, theirs, promoted)) return null;
+        return new Result(merged, added, promoted, bundledVersion);
     }
 
     /** Una clave del YAML: línea, indentación y si tiene hijos. */
@@ -299,13 +317,37 @@ final class ConfigUpdater {
         return out;
     }
 
+    /** Sube los valores por defecto que trae esta build SOLO si el servidor conserva el valor
+     *  viejo exacto (horde.base-size / wave-max-size 7 → 10). El comentario de la línea se queda. */
+    private static List<String> promoteDefaults(List<String> lines, List<String> promoted) {
+        Map<String, Node> mine = parse(lines);
+        for (Map.Entry<String, int[]> e : PROMOTED_DEFAULTS.entrySet()) {
+            Node node = mine.get(e.getKey());
+            if (node == null) continue;
+            String line = lines.get(node.line());
+            int colon = line.indexOf(':');
+            if (colon < 0) continue;
+            String rest = line.substring(colon + 1).trim();
+            int hash = rest.indexOf('#');
+            String comment = hash < 0 ? "" : rest.substring(hash).trim();
+            String value = hash < 0 ? rest : rest.substring(0, hash).trim();
+            if (!value.equals(String.valueOf(e.getValue()[0]))) continue;
+            lines.set(node.line(), line.substring(0, colon + 1) + " " + e.getValue()[1]
+                    + (comment.isEmpty() ? "" : "  " + comment));
+            promoted.add(e.getKey());
+        }
+        return lines;
+    }
+
     /** ¿El resultado conserva cada valor del servidor y contiene todas las claves del JAR? */
-    private static boolean valid(String userText, String mergedText, Map<String, Node> bundled) {
+    private static boolean valid(String userText, String mergedText, Map<String, Node> bundled,
+                                 List<String> promoted) {
         YamlConfiguration before = load(userText);
         YamlConfiguration after = load(mergedText);
         if (before == null || after == null) return false;
         for (String path : before.getKeys(true)) {
-            if (path.equals("config-version") || before.isConfigurationSection(path)) continue;
+            if (path.equals("config-version") || promoted.contains(path)
+                    || before.isConfigurationSection(path)) continue;
             if (!Objects.equals(before.get(path), after.get(path))) return false;
         }
         for (String path : bundled.keySet()) {

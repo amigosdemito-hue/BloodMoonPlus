@@ -147,6 +147,9 @@ public final class EventManager {
     /** baseSize = mobs por jugador en la 1ª oleada; maxPerPlayer = techo individual dentro del
      *  pozo; maxAliveTotal = pozo compartido por todos los mundos con evento activo. */
     private int baseSize, maxPerPlayer, maxAliveTotal;
+    /** Suelo garantizado por jugador y oleada (horde.min-per-player-wave): aunque el pozo
+     *  compartido o el techo individual estén llenos, cada elegible recibe al menos estos mobs. */
+    private int minPerWave;
     private boolean reqArmor, lockNight, clearWeather, removeOnEnd, rewardOnStop;
     private int reqPieces;
     private List<String> reqMaterials = List.of();
@@ -168,10 +171,11 @@ public final class EventManager {
         FileConfiguration c = plugin.getConfig();
         hordeEnabled = c.getBoolean("horde.enabled", true);
         waveInterval = c.getDouble("horde.interval-seconds", 25);
-        baseSize = c.getInt("horde.base-size", 5);
-        waveMaxSize = Math.max(1, c.getInt("horde.wave-max-size", 30));
+        baseSize = c.getInt("horde.base-size", 10);
+        waveMaxSize = Math.max(1, c.getInt("horde.wave-max-size", 10));
         maxAliveTotal = Math.max(1, c.getInt("horde.max-alive-total", 1000));
         maxPerPlayer = Math.max(1, c.getInt("horde.max-alive-per-player", 40));
+        minPerWave = Math.max(1, c.getInt("horde.min-per-player-wave", 2));
         minDist = c.getDouble("horde.spawn-distance.min", 14);
         maxDist = Math.max(minDist + 1, c.getDouble("horde.spawn-distance.max", 28));
         firstWaveDelay = c.getDouble("event.first-wave-delay-seconds", 10);
@@ -975,28 +979,30 @@ public final class EventManager {
     public int spawnWave(Session s, Player only) {
         if (!hordeEnabled || mobs.isEmpty()) return 0;
         if (only != null) {
-            if (!eligible(only, s)) return 0;
+            // Oleada dirigida (/luna horde <jugador>): es un comando manual, así que se invoca
+            // para ESE jugador aunque esté en creativo, espectador o marque Bedrock. Antes se
+            // exigía la misma elegibilidad que a la horda del evento y el comando respondía
+            // "0 mobs" sin explicar nada (era el caso típico al probarlo como admin).
+            if (!only.isOnline() || !only.getWorld().equals(s.world)) return 0;
         } else if (!hasEligiblePlayers(s)) return 0;
         World w = s.world;
         List<Player> targets = only != null ? List.of(only) : w.getPlayers();
 
         // Jugadores elegibles UNA sola vez: antes se recalculaba con stream() y otra vez en el bucle.
         List<Player> eligiblePlayers = new ArrayList<>(targets.size());
-        for (Player p : targets) if (eligible(p, s)) eligiblePlayers.add(p);
+        for (Player p : targets) if (only != null || eligible(p, s)) eligiblePlayers.add(p);
         if (eligiblePlayers.isEmpty()) return 0;
-
-        // Un jefe que invoca esbirros se queda el pozo: ellos ocupan el techo y no caen oleadas
-        // hasta que muera, para que la oleada no le dispute el hueco a los que aún va a invocar.
-        if (plugin.bosses().anySummonerAlive(s.world)) return 0;
 
         // Los jefes que ya vencieron su horario salen al inicio de esta oleada, no a mitad de tick.
         spawnQueuedBosses(s);
 
-        // Tamaño FIJO por horda: horde.base-size (7 por defecto), con wave-max-size como tope.
+        // Tamaño FIJO por horda: horde.base-size (10 por defecto), con wave-max-size como tope.
         // Antes la oleada crecía con el número de oleada (5, 10, 15... hasta 30) y, con la
         // dificultad, cada horda metía decenas de mobs de golpe: con un solo jugador el servidor
         // acababa con cientos de mobs vivos. La progresión la marca el TIEMPO, no el tamaño:
-        // cada horde.interval-seconds cae otra horda de 7.
+        // cada horde.interval-seconds cae otra horda de 10.
+        // Un jefe vivo NO condiciona la oleada: los jefes tienen cupo propio (no gastan el pozo
+        // ni el techo de 40) y salen al inicio de la oleada, así que la horda de 10 cae igual.
         s.waveCount++;
         int perWave = Math.max(1, Math.min(waveMaxSize,
                 (int) Math.round(baseSize * plugin.scaled(s.difficulty, "horde-size"))));
@@ -1010,16 +1016,33 @@ public final class EventManager {
         int remaining = free;
         int spawned = 0;
         boolean announceHorde = s.lastHordeAnnounceMs == 0 || System.currentTimeMillis() - s.lastHordeAnnounceMs > 30_000L;
+        // OJO: no hay "break" cuando el pozo está lleno. Antes se cortaba el bucle y el suelo
+        // garantizado de horde.min-per-player-wave nunca llegaba a ejecutarse justo en el caso
+        // para el que existe (pozo/techo llenos = oleada vacía).
         for (Player p : eligiblePlayers) {
-            if (remaining <= 0) break;
             // Cuota de la oleada: su parte del pozo, su techo individual y lo que aún queda libre.
             int alive = aliveByPlayer.getOrDefault(p.getUniqueId(), 0);
             int room = Math.min(Math.min(share, maxPerPlayer - alive), remaining);
-            if (room <= 0) continue;
-            // Cada horda trae SIEMPRE sus mobs (7): no hay relleno extra de golpe. El suelo de
-            // 30 vivos por jugador se alcanza acumulando hordas (7 cada 30 s), no con un pico
-            // de 30 mobs de una sola vez. Nunca se pasa de maxPerPlayer.
-            int amount = Math.min(perWave, room);
+            // Cada horda trae SIEMPRE sus mobs (10): no hay relleno extra de golpe. El techo de
+            // 40 vivos por jugador se alcanza acumulando hordas (10, 20, 30, 40 cada 30 s), no
+            // con un pico de 40 mobs de una sola vez.
+            int amount;
+            boolean force = false;
+            if (room > 0) {
+                amount = Math.min(perWave, room);
+            } else {
+                // Suelo garantizado (horde.min-per-player-wave): con el pozo compartido o la cuota
+                // de la oleada agotada, el jugador recibe igualmente una oleada mínima. Antes un
+                // contador desfasado o un pozo lleno dejaban la oleada en CERO y el evento entero
+                // sin un solo mob; nadie debe quedarse sin mobs, ni los jugadores de Bedrock.
+                // Eso sí: el suelo NUNCA rebasa el techo de 40 vivos por jugador; con el jugador a
+                // tope la oleada no le suma mobs (van cayendo conforme mata).
+                amount = Math.min(Math.min(perWave, minPerWave), Math.max(0, maxPerPlayer - alive));
+                // Salta el tope duro del pozo que hay dentro de spawn(): si no, el suelo
+                // garantizado se quedaba en cero con max-alive-total alcanzado.
+                force = amount > 0;
+            }
+            if (amount <= 0) continue;
             // Rayo cinematográfico + anuncio de horda cayendo (como mucho uno cada 30 s)
             if (announceHorde) {
                 announceHorde = false;
@@ -1034,9 +1057,9 @@ public final class EventManager {
                     // Solo el mundo del jugador: antes se filtraba a los demás mundos.
                     plugin.messages().world(p.getWorld(), "event.horde-descending", "player", p.getName());
             }
-            int made = spawnBatch(p, s, amount);
+            int made = spawnBatch(p, s, amount, force);
             spawned += made;
-            remaining -= made;
+            remaining = Math.max(0, remaining - made);
         }
         return spawned;
     }
@@ -1044,26 +1067,31 @@ public final class EventManager {
     /** Spawnea hasta `amount` mobs de la horda alrededor de `p` (el cupo del dueño lo anota
      *  spawn()). Es el único camino de spawn de la oleada: los huecos que dejan las bajas los
      *  repone la oleada siguiente, no un repoblado aparte. */
-    private int spawnBatch(Player p, Session s, int amount) {
+    private int spawnBatch(Player p, Session s, int amount, boolean force) {
         int spawned = 0;
         for (int i = 0; i < amount; i++) {
             // Escala visual moderada: cada 5 mobs en lugar de cada 3, para no saturar el mundo
             // con rayos y partículas cuando ya hay mods y 20 jugadores.
             if (i % 5 == 0) spawnEffect(p);
-            if (spawnOne(p, s)) spawned++;
+            if (spawnOne(p, s, force)) spawned++;
         }
         // El cupo del dueño lo lleva spawn(), el único punto por el que nace cada mob.
         return spawned;
     }
 
     /** Un mob de la horda junto a `p`, elegido de la tabla de pesos. */
-    private boolean spawnOne(Player p, Session s) {
+    private boolean spawnOne(Player p, Session s, boolean force) {
         Location loc = findSpawn(p.getLocation(), minDist, maxDist);
-        if (loc == null) return false;
+        // Suelo garantizado de spawn: si el terreno no ofrece un hueco a 14-28 bloques (cueva,
+        // techo bajo, agua, isla, plataforma de Bedrock…), se busca más cerca y, como último
+        // recurso, se usa la posición del jugador. Antes ese null se llevaba el mob y el jugador
+        // veía la horda anunciada sin ni un solo mob.
+        if (loc == null) loc = findSpawn(p.getLocation(), 3, 8);
+        if (loc == null) loc = p.getLocation().clone().add(0, 0.2, 0);
         MobDef d = Util.pick(mobs, MobDef::weight);
         if (d == null) return false;
         return spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(), d.equipment(),
-                d.equipChance(), s.difficulty, d.table(), p) != null;
+                d.equipChance(), s.difficulty, d.table(), p, false, force) != null;
     }
 
     /** Rayo + polvo rojo que acompañan la caída de cada 5 mobs. */
@@ -1098,22 +1126,24 @@ public final class EventManager {
     public LivingEntity spawnBoss(Location loc, EntityType type, double health, double dmg, double speed, String name,
                                   Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table, Player target) {
         return spawn(loc, type, health, dmg, speed, name == null ? null : Util.mini(name),
-                equip, equipChance, diff, table, target, true);
+                equip, equipChance, diff, table, target, true, true);
     }
 
     public LivingEntity spawn(Location loc, EntityType type, double health, double dmg, double speed, Component display,
                               Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table, Player target) {
-        return spawn(loc, type, health, dmg, speed, display, equip, equipChance, diff, table, target, false);
+        return spawn(loc, type, health, dmg, speed, display, equip, equipChance, diff, table, target, false, false);
     }
 
     private LivingEntity spawn(Location loc, EntityType type, double health, double dmg, double speed, Component display,
                                Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table,
-                               Player target, boolean boss) {
+                               Player target, boolean boss, boolean force) {
         // Techo duro del evento en el ÚNICO punto por el que nacen la horda y los esbirros (SUMMON
         // y SWARM). Los JEFES quedan fuera: tienen cupo propio y prioritario, así que ni el pozo ni
         // el techo de 40 los bloquean ni los descuentan.
         Session sess = session(loc.getWorld());
-        if (!boss && sess != null && poolAlive() >= maxAliveTotal) return null;
+        // force = suelo garantizado de la oleada (horde.min-per-player-wave): nace aunque el pozo
+        // compartido esté lleno, que es justo el caso en el que antes no salía ni un mob.
+        if (!boss && !force && sess != null && poolAlive() >= maxAliveTotal) return null;
         Entity ent;
         try {
             ent = loc.getWorld().spawnEntity(loc, type);

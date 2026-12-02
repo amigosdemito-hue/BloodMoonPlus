@@ -66,6 +66,28 @@ countdown moves to **two hours and one hour before** the event.
   The queue of bosses whose time had come was only drained when a wave spawned, so with waves off
   it grew forever and no boss ever appeared. They are summoned as soon as their time comes.
 
+### Fixed — waves, loot and `/luna horde` (audit pass)
+- ⭐ **Every wave now carries 10 mobs** instead of 7 (`horde.base-size: 10`, `horde.wave-max-size: 10`),
+  still capped at **40 alive per player**, which is reached by piling waves up (10, 20, 30, 40) as the
+  mobs die. A fresh `config.yml` ships the new numbers; a server still on the old 7 is moved to 10 on
+  startup (`config-version: 4`) while any value you edited yourself is left alone.
+- ⭐ **A live boss no longer has anything to do with the waves.** Bosses keep their own quota, out of the
+  40-per-player cap and out of the shared pool, and they appear at the start of a wave, so the horde
+  spawns in full even while a boss is on the field (and still does with `horde.enabled: false`).
+- ⭐ **`/luna horde <player>` always spawns mobs.** It no longer demands event eligibility (creative,
+  spectator or Bedrock players work), it retries when the first attempt comes back empty, and the global
+  `/luna horde` retries the same way. Reported as "0 mobs, not a single one".
+- ⭐ **Every mob of the moon drops at least one item.** The guaranteed-loot floor was being skipped
+  because the drop-chance roll returned early; now a kill that rolls nothing still gets the most common
+  item of its table (`drop-chance: 0` keeps meaning "never").
+- **A wave is never empty.** When the shared pool or a player's quota is full, the guaranteed minimum
+  per wave (`horde.min-per-player-wave`, 2) still spawns, bypassing the server-wide ceiling — never the
+  40-per-player one. Spawn search falls back to 3–8 blocks and finally to the player's own position, so a
+  cave, a low ceiling or a Bedrock platform no longer eats the whole wave.
+- **Bosses are no longer blocked by a summoner boss**, the per-player quota no longer stops a wave
+  half-way, `PapiHook` parses multi-dash placeholders such as `pity_epico`, and the leftover
+  `anySummonerAlive`/`summonsMinions` state is gone.
+
 ### Compatibility
 - Paper **26.2** and **26.3**. Built with Java 25. Jar: `BloodMoonPlus-1.0.9-beta.jar`.
 - **Nothing to edit by hand:** `items.yml` (lore) and `config.yml` (new keys) are updated in place,

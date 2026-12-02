@@ -85,7 +85,7 @@ class ConfigUpdaterTest {
     void addsOnlyTheMissingKeys() {
         ConfigUpdater.Result r = ConfigUpdater.merge(oldConfig(), bundledConfig());
         assertNotNull(r.text(), "la fusión tiene que validar");
-        assertEquals(2, r.version());
+        assertEquals(ConfigUpdater.CONFIG_CONTENT_VERSION, r.version());
         assertTrue(r.added().containsAll(java.util.List.of(
                         "announce.bosses", "announce.loot", "cleanup", "items", "discord")),
                 r.added().toString());
@@ -119,6 +119,42 @@ class ConfigUpdaterTest {
         ConfigUpdater.Result again = ConfigUpdater.merge(first.text(), bundledConfig());
         assertTrue(again.added().isEmpty());
         assertEquals(first.text(), again.text());
+    }
+
+    /** Un servidor que aún tiene la horda vieja de 7 recibe la de 10, sin tocar un ajuste hecho
+     *  a mano ni el comentario de la línea. */
+    @Test
+    void promotesOldHordeSizeOnlyWhenUntouched() {
+        String old = String.join("\n",
+                "config-version: 3",
+                "",
+                "horde:",
+                "  base-size: 7                 # mobs por horda",
+                "  wave-max-size: 7",
+                "  max-alive-per-player: 40",
+                "");
+        String bundled = String.join("\n",
+                "config-version: 4",
+                "",
+                "horde:",
+                "  base-size: 10",
+                "  wave-max-size: 10",
+                "  max-alive-per-player: 40",
+                "");
+
+        ConfigUpdater.Result r = ConfigUpdater.merge(old, bundled);
+        assertNotNull(r.text(), "la subida tiene que validar");
+        assertEquals(java.util.List.of("horde.base-size", "horde.wave-max-size"), r.promoted());
+        YamlConfiguration y = load(r.text());
+        assertEquals(10, y.getInt("horde.base-size"));
+        assertEquals(10, y.getInt("horde.wave-max-size"));
+        assertEquals(40, y.getInt("horde.max-alive-per-player"));
+        assertTrue(r.text().contains("# mobs por horda"), "el comentario del admin se queda");
+
+        // Un valor ya ajustado por el admin no se toca.
+        ConfigUpdater.Result custom = ConfigUpdater.merge(old.replace("base-size: 7", "base-size: 12"), bundled);
+        assertEquals(12, load(custom.text()).getInt("horde.base-size"));
+        assertEquals(java.util.List.of("horde.wave-max-size"), custom.promoted());
     }
 
     @Test

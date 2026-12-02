@@ -8,7 +8,7 @@
 #  se tocan nunca. `config-version` marca la versión del archivo: con el mismo
 #  número o mayor no se añade nada (súbelo a mano si quieres congelarlo).
 # ============================================================
-config-version: 2
+config-version: 4
 
 # Mundos donde ocurre el evento (si un horario no define los suyos).
 worlds:
@@ -188,15 +188,20 @@ difficulty:
 horde:
   enabled: true
   interval-seconds: 30         # cada cuánto cae una horda (30 s = una horda, se espera, y otra)
-  base-size: 7                 # mobs por horda y por jugador. El tamaño NO crece con cada oleada:
-                               # cada 30 s cae otra horda de 7 (antes 5, 10, 15... hasta 30)
-  wave-max-size: 7             # tope del tamaño de una horda (con base-size 7 queda fijo en 7)
+  base-size: 10                # mobs por horda y por jugador. El tamaño NO crece con cada oleada:
+                               # cada 30 s cae otra horda de 10 (antes 5, 10, 15... hasta 30)
+  wave-max-size: 10            # tope del tamaño de una horda (con base-size 10 queda fijo en 10)
   max-alive-total: 1000        # Techo del servidor: horda + esbirros, todos los mundos
+  min-per-player-wave: 2       # Suelo garantizado: cada jugador elegible recibe SIEMPRE al menos
+                               # estos mobs por oleada, aunque el pozo o su techo ya estén llenos.
+                               # Salta ambos topes a propósito: Así una oleada nunca cae vacía, ni
+                               # para jugadores de Bedrock. Súbelo si quieres hordas mínimas mayores.
   max-alive-per-player: 40     # Techo por jugador: mobs y esbirros de jefe
                                # Los JEFES no cuentan en ninguno de los dos: tienen su cupo propio
                                # y prioritario, así que nunca se quedan sin invocar ni te llevan
                                # por encima de 40. Los esbirros que invocan SÍ van dentro de los 40.
-                               # El suelo de ~30 vivos se alcanza acumulando hordas de 7
+                               # Los 40 vivos se alcanzan acumulando hordas de 10 (10, 20, 30, 40)
+                               # y las oleadas siguen cayendo aunque haya un jefe vivo.
   spawn-distance: { min: 14, max: 28 }
   require-armor:               # solo caen hordas en jugadores con armadura mínima
     enabled: false

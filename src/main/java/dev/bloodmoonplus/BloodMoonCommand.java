@@ -157,6 +157,29 @@ public final class BloodMoonCommand implements TabExecutor {
         return out;
     }
 
+    /** Resuelve un jugador por el nombre que escribe el admin: exacto, sin distinguir mayúsculas
+     *  y tolerando el prefijo que Floodgate/Geyser pone a los jugadores de Bedrock (".Nombre" o
+     *  "*Nombre"). Antes {@code Bukkit.getPlayerExact} no encontraba a esos jugadores y
+     *  /luna horde o /luna give respondían "jugador desconocido" (o no les llegaba ni un mob). */
+    static Player resolve(String name) {
+        if (name == null || name.isBlank()) return null;
+        String raw = name.trim();
+        Player exact = Bukkit.getPlayerExact(raw);
+        if (exact != null) return exact;
+        String bare = stripBedrockPrefix(raw);
+        for (Player o : Bukkit.getOnlinePlayers()) {
+            if (o.getName().equalsIgnoreCase(raw) || o.getName().equalsIgnoreCase(bare)) return o;
+            if (stripBedrockPrefix(o.getName()).equalsIgnoreCase(bare)) return o;
+        }
+        return null;
+    }
+
+    private static String stripBedrockPrefix(String name) {
+        if (name.isEmpty()) return name;
+        char c = name.charAt(0);
+        return c == '.' || c == '*' ? name.substring(1) : name;
+    }
+
     static Double parseMult(String t) {
         String x = t.toLowerCase(Locale.ROOT);
         if (x.equals("triple")) return 3.0;
@@ -280,7 +303,7 @@ public final class BloodMoonCommand implements TabExecutor {
         // evento activo) o en el spawn de ESE mundo. Antes exigía un evento y solo aceptaba
         // jugadores, así que no se podía invocar un jefe fuera de la Luna de Sangre.
         if (a.length > 1) {
-            Player target = Bukkit.getPlayerExact(a[1]);
+            Player target = resolve(a[1]);
             if (target != null) {
                 EventManager.Session ses = sessionOf(target.getWorld());
                 boolean ok = ses != null
@@ -327,16 +350,29 @@ public final class BloodMoonCommand implements TabExecutor {
         if (all.isEmpty()) { m().send(s, "cmd.status-none"); return; }
         // /luna horde <jugador>: la oleada cae solo sobre ESE jugador.
         if (a.length > 0) {
-            Player target = Bukkit.getPlayerExact(a[0]);
+            Player target = resolve(a[0]);
             if (target == null) { m().send(s, "cmd.player-unknown", "player", a[0]); return; }
             EventManager.Session ses = sessionOf(target.getWorld());
             if (ses == null) { m().send(s, "event.not-active", "world", target.getWorld().getName()); return; }
             int n = plugin.events().spawnWave(ses, target);
+            if (n == 0) {
+                // Cuotas desfasadas (mobs muertos por el entorno, chunks descargados, resync
+                // pendiente…): se recontra las entidades reales y se reintenta UNA vez. Antes
+                // el comando respondía "0 mobs" y no pasaba nada más.
+                plugin.events().countHordeAlive(target.getWorld());
+                n = plugin.events().spawnWave(ses, target);
+            }
             m().send(s, "cmd.horde-spawned-player", "count", String.valueOf(n), "player", target.getName());
             return;
         }
         int total = 0;
         for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
+        if (total == 0) {
+            // Mismo reintento que con /luna horde <jugador>: un contador desfasado no debe
+            // dejar la oleada global en cero.
+            for (EventManager.Session ses : all) plugin.events().countHordeAlive(ses.world);
+            for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
+        }
         m().send(s, "cmd.horde-spawned", "count", String.valueOf(total));
     }
 
@@ -350,7 +386,7 @@ public final class BloodMoonCommand implements TabExecutor {
             m().send(s, "cmd.refreshed-all", "count", String.valueOf(total));
             return;
         }
-        Player p = Bukkit.getPlayerExact(a[0]);
+        Player p = resolve(a[0]);
         if (p == null) { m().send(s, "cmd.player-unknown", "player", a[0]); return; }
         int n = plugin.items().refreshPlayer(p);
         m().send(s, "cmd.refreshed", "player", p.getName(), "count", String.valueOf(n));
@@ -379,7 +415,7 @@ public final class BloodMoonCommand implements TabExecutor {
 
     private void give(CommandSender s, String[] a) {
         if (a.length < 2) { m().send(s, "cmd.usage-give"); return; }
-        Player p = Bukkit.getPlayerExact(a[0]);
+        Player p = resolve(a[0]);
         if (p == null) { m().send(s, "cmd.player-unknown", "player", a[0]); return; }
         ItemFactory.ItemDef d = plugin.items().get(a[1]);
         if (d == null) { m().send(s, "cmd.item-unknown", "item", a[1]); return; }

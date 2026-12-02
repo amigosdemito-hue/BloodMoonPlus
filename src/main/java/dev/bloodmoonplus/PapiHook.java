@@ -166,11 +166,13 @@ public final class PapiHook extends PlaceholderExpansion {
                 yield null;
             }
             case "pity" -> {
-                if (!sub.isEmpty()) {
+                // Se usa rest, no sub: las rarezas con guion bajo (POCO_COMUN) se parten en
+                // varios trozos y %bloodmoon_pity_poco_comun% devolvía siempre 0.
+                if (!rest.isEmpty()) {
                     var pid = player != null ? player.getUniqueId() : null;
                     // Las rarezas se guardan con Util.key (mayúsculas y sin acentos): usar la
                     // misma normalización evita que %bloodmoon_pity_mítico% devuelva 0.
-                    if (pid != null) yield String.valueOf(plugin.data().pityBest(pid, Util.key(sub)));
+                    if (pid != null) yield String.valueOf(plugin.data().pityBest(pid, Util.key(rest)));
                 }
                 yield null;
             }

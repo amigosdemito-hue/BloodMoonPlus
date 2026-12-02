@@ -178,19 +178,51 @@ public final class LootManager {
             ItemStack s = plugin.items().create(d, Util.between(g.amount()), owner);
             if (s != null) out.add(s);
         }
+        // OJO: aquí NO se retorna con el pozo vacío. Antes la tirada fallida de drop-chance
+        // hacía `return out` y se saltaba el suelo de loot de abajo, así que la mitad de las
+        // kills seguían sin soltar nada aunque el suelo existiera.
+        boolean passed = true;
         if (applyDropChance) {
             double c = Math.max(0, Math.min(1.0, t.dropChance * plugin.scaled(diff, "loot-chance")));
-            if (ThreadLocalRandom.current().nextDouble() >= c) return out;
+            passed = ThreadLocalRandom.current().nextDouble() < c;
         }
-        int rolls = Util.between(t.rolls);
-        // Un mismo roll() no repite el mismo item si la tabla tiene alternativas: un jefe
-        // soltando dos veces la misma espada se sentía como un fallo del sorteo.
-        Set<String> given = new HashSet<>();
-        for (int i = 0; i < rolls; i++) {
-            ItemStack s = rollOnce(t, player, diff, owner, given);
+        if (passed) {
+            int rolls = Util.between(t.rolls);
+            // Un mismo roll() no repite el mismo item si la tabla tiene alternativas: un jefe
+            // soltando dos veces la misma espada se sentía como un fallo del sorteo.
+            Set<String> given = new HashSet<>();
+            for (int i = 0; i < rolls; i++) {
+                ItemStack s = rollOnce(t, player, diff, owner, given);
+                if (s != null) out.add(s);
+            }
+        }
+        // Suelo de loot: un mob de la Luna muerto por un jugador SIEMPRE suelta algo. Antes la
+        // probabilidad de la tabla (50%) y el drop-chance por item podían dejar la kill vacía, y
+        // con cientos de kills el evento se sentía como si no diera nada. El consuelo es el item
+        // MÁS COMÚN de la tabla (no toca rarezas ni pity).
+        if (applyDropChance && out.isEmpty() && t.dropChance > 0) {
+            ItemStack s = consolation(t, owner);
             if (s != null) out.add(s);
         }
         return out;
+    }
+
+    /** Un item común de la tabla, ignorando tiradas y drop-chance. Es el mínimo que suelta cada
+     *  kill: materiales de la rareza más baja definida en loot.yml. */
+    private ItemStack consolation(Table t, String owner) {
+        Entry best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (Entry e : t.effective) {
+            if (!Double.isFinite(e.weight()) || e.weight() <= 0) continue;
+            ItemFactory.ItemDef d = plugin.items().get(e.item());
+            if (d == null) continue;
+            int rank = rarityRank(d.rarity());
+            if (rank < 0) rank = Integer.MAX_VALUE - 1;
+            if (rank < bestRank) { bestRank = rank; best = e; }
+        }
+        if (best == null) return null;
+        ItemFactory.ItemDef d = plugin.items().get(best.item());
+        return d == null ? null : plugin.items().create(d, Math.max(1, Util.between(best.amount())), owner);
     }
 
     private ItemStack rollOnce(Table t, Player player, double diff, String owner, Set<String> given) {
