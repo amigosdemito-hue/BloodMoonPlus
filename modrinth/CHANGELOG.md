@@ -10,6 +10,9 @@ project page.
 
 ## [1.0.9-beta] — Narrow tooltips, up-to-date configs and two moons a week
 
+> **Requires Paper 26.2 or newer (Java 25).** This build declares `api-version: 26.2`: Paper 26.1.2
+> and older reject the jar with `Unsupported API version 26.2` and the plugin does not load.
+
 The 1.0.8 tooltip rewrite only reached servers that deleted their `items.yml`. The plugin never
 overwrites that file, so upgraded servers kept the old four-enchantment lore line and every weapon
 tooltip was still wider than the screen. Now the plugin updates the descriptions in place.

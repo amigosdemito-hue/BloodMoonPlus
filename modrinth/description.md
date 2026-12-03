@@ -4,7 +4,10 @@ A **Blood Moon** event plugin for Paper servers: **7 complete languages**, **10 
 
 Built to run smoothly on **40+ player** servers without changing the gameplay.
 
-> **Requires Paper 26.2 or 26.3 · Java 25.** Updating from 1.0.1? **Only the `.jar` needs to be replaced.**
+> **Requires Paper 26.2 or 26.3 · Java 25.** On Paper **26.1.x or older the jar is rejected at startup**
+> (`Unsupported API version 26.2`) and the plugin does not load: update Paper first.
+>
+> Updating from 1.0.1? **Only the `.jar` needs to be replaced.**
 > See [Updating from 1.0.1](#-updating-from-101).
 
 ---
