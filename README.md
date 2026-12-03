@@ -10,7 +10,7 @@ Todo lo que necesitas saber sobre los **10 jefes** de la Luna de Sangre y el **s
 
 **Obligatorio: Paper 26.2 o superior con Java 25.** El plugin no necesita ningún otro plugin para arrancar.
 
-> ⚠️ **La 1.0.9-beta declara `api-version: '26.2'`.** En Paper **26.1.2 o anterior** el servidor rechaza
+> ⚠️ **La 1.0.9 declara `api-version: '26.2'`.** En Paper **26.1.2 o anterior** el servidor rechaza
 > el jar al arrancar con `Unsupported API version 26.2` y el plugin no carga. Actualiza Paper a 26.2+
 > **antes** de sustituir el jar: tus `config.yml`, `items.yml`, `data.yml` y los objetos repartidos no
 > se tocan.

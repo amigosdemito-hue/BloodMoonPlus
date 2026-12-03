@@ -8,10 +8,14 @@ Modrinth. Lines marked with ⭐ are the most eye-catching features for the
 project page.
 -->
 
-## [1.0.9-beta] — Narrow tooltips, up-to-date configs and two moons a week
+## [1.0.9] — Narrow tooltips, up-to-date configs and two moons a week
 
 > **Requires Paper 26.2 or newer (Java 25).** This build declares `api-version: 26.2`: Paper 26.1.2
 > and older reject the jar with `Unsupported API version 26.2` and the plugin does not load.
+
+**First stable release of 1.0.9.** The plugin is the same as `1.0.9-beta` (no code change): this build
+only adds the Paper 26.2 requirement to the README and this page, so a server already running the
+beta can keep its jar without touching configs, data or items.
 
 The 1.0.8 tooltip rewrite only reached servers that deleted their `items.yml`. The plugin never
 overwrites that file, so upgraded servers kept the old four-enchantment lore line and every weapon
@@ -92,7 +96,7 @@ countdown moves to **two hours and one hour before** the event.
   `anySummonerAlive`/`summonsMinions` state is gone.
 
 ### Compatibility
-- Paper **26.2** and **26.3**. Built with Java 25. Jar: `BloodMoonPlus-1.0.9-beta.jar`.
+- Paper **26.2** and **26.3**. Built with Java 25. Jar: `BloodMoonPlus-1.0.9.jar`.
 - **Nothing to edit by hand:** `items.yml` (lore) and `config.yml` (new keys) are updated in place,
   each with its own `.pre-vN.bak` copy, so an old config keeps your settings and gains the new
   sections. Items already handed out refresh on join, on pickup or with `/luna refresh <player|all>`.

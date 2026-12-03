@@ -10,7 +10,7 @@ Everything you need to know about the **10 bosses** of the Blood Moon and the **
 
 **Required: Paper 26.2 or newer with Java 25.** No other plugin is needed to start.
 
-> ⚠️ **1.0.9-beta declares `api-version: '26.2'`.** On Paper **26.1.2 or older** the server rejects the
+> ⚠️ **1.0.9 declares `api-version: '26.2'`.** On Paper **26.1.2 or older** the server rejects the
 > jar at startup with `Unsupported API version 26.2` and the plugin does not load. Update Paper to
 > 26.2+ **before** replacing the jar: your `config.yml`, `items.yml`, `data.yml` and the items already
 > handed out are untouched.

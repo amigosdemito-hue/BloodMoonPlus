@@ -1,4 +1,4 @@
-# 🩸 BloodMoonPlus — Blood Moon · 1.0.9-beta
+# 🩸 BloodMoonPlus — Blood Moon · 1.0.9
 
 A **Blood Moon** event plugin for Paper servers: **7 complete languages**, **10 bosses**, **45 items** spread across rarities, **protected Moon gear**, **vanilla-max enchantments plus ExcellentEnchants**, **waves every 30 s**, **placeholders**, **full immersion** (red fog, lightning, ambient sounds and announcements) and **rare-loot inventory delivery**.
 
