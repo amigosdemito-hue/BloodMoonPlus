@@ -1,5 +1,7 @@
 # BloodMoonPlus — Bosses & Loot Guide
 
+**1.1.0 · [Crimson Invasion](docs/invasion-1.1.0.md)** adds close-range waves, ten mutations, missions and a fragment shop. The linked Spanish guide covers configuration and test scenarios.
+
 🌐 **English** · [Español](README.md)
 
 Everything you need to know about the **10 bosses** of the Blood Moon and the **drop system** (104 items), plus the full catalogue and how the probabilities are calculated.

@@ -1,5 +1,5 @@
 {
-  "description": "Blood Moon event plugin for Paper: fixed schedules (Mexico time), 10 bosses, 45 items by rarity, enchantments up to level 7, progressive waves, placeholders and full immersion. Optimized for 40+ players.",
+  "description": "Blood Moon events for Paper with 10 bosses, 104 catalog items, mutations, supply chests, quests, player rankings and configurable waves. Supports weekly schedules, intervals and random nights.",
   "homepage": "https://modrinth.com/plugin/bloodmoon-plus",
   "topics": [
     "paper",

@@ -162,7 +162,10 @@ final class Mutations implements Listener {
             double angle = i * Math.PI / 6;
             double radius = i < 12 ? 3 : 1.6;
             Location site = here.clone().add(Math.cos(angle)*radius, flying || tower ? 1 : 0, Math.sin(angle)*radius);
-            if (!EventManager.fits(site, type) || site.clone().subtract(0, 1, 0).getBlock().isLiquid()) continue;
+            if (!EventManager.fits(site, type)) continue;
+            // Un perseguidor aéreo tampoco se crea sobre una superficie de agua.
+            if (site.clone().subtract(0, 1, 0).getBlock().isLiquid()) continue;
+            if (here.getWorld().getHighestBlockAt(site).isLiquid()) continue;
             LivingEntity mob = plugin.events().spawnMinion(site, type, s.difficulty, p);
             if (mob == null) return false;
             mob.setPersistent(false);

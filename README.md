@@ -1,5 +1,7 @@
 # BloodMoonPlus — Guía de Jefes y Loot
 
+**1.1.0 · [Invasión Carmesí](docs/invasion-1.1.0.md)** incorpora hordas de proximidad, diez mutaciones, misiones y una tienda. Consulta la guía para configurar las noches aleatorias y el rendimiento.
+
 🌐 **Español** · [English](README.en.md)
 
 Todo lo que necesitas saber sobre los **10 jefes** de la Luna de Sangre y el **sistema de drops** (104 objetos), más el catálogo completo y cómo se calculan las probabilidades.

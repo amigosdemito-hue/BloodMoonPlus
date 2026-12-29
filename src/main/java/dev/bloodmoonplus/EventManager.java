@@ -1117,7 +1117,9 @@ public final class EventManager {
         int checks = 0;
         while (limit > 0 && b.remaining > 0 && !b.sites.isEmpty() && room(p) && checks++ < 32) {
             Location loc = location(s.world, b.sites.removeFirst());
-            if (loc.distanceSquared(here) > maxDist * maxDist || !drySite(s.world, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ())) continue;
+            double dx = loc.getX() - here.getX(), dz = loc.getZ() - here.getZ();
+            double minimum = wet(p) ? 1.5 : minDist;
+            if (dx*dx + dz*dz < minimum*minimum || loc.distanceSquared(here) > maxDist * maxDist || !drySite(s.world, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ())) continue;
             MobDef d = Util.pick(mobs, MobDef::weight);
             if (d == null) break;
             if (b.phase == 20) for (MobDef def : mobs) if (def.type() == EntityType.SKELETON) { d = def; break; }
@@ -1427,7 +1429,7 @@ public final class EventManager {
                     continue;
                 }
             }
-            if (active != null) plugin.mutations.pulse(le, holder);
+            if (active != null && holder != null) plugin.mutations.pulse(le, holder);
             total++;
             n++;
             if (owner != null) owned.merge(owner, 1, Integer::sum);
@@ -1467,6 +1469,8 @@ public final class EventManager {
         if (s != null && s.aliveTotal > 0) s.aliveTotal--;
 
         UUID owner = ownerOf(mob);
+        Player current = owner == null ? null : Bukkit.getPlayer(owner);
+        if (current != null && !current.getWorld().equals(mob.getWorld())) return;
         if (owner == null) return;
         int alive = aliveByPlayer.getOrDefault(owner, 0);
         if (alive <= 1) aliveByPlayer.remove(owner);

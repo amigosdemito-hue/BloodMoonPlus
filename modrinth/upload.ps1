@@ -6,7 +6,7 @@
 param(
     [Parameter(Mandatory = $true)][string]   $ProjectSlug,
     [Parameter(Mandatory = $true)][string]   $VersionNumber,
-    [Parameter(Mandatory = $false)][string[]]$GameVersions = @("1.20.6","1.20.7","1.21"),
+    [Parameter(Mandatory = $false)][string[]]$GameVersions = @("26.2","26.3"),
     [Parameter(Mandatory = $false)][string]   $JarPath = "",
     [Parameter(Mandatory = $false)][string]   $Channel = "release",
     [Parameter(Mandatory = $false)][string[]]$Loaders = @("fabric","forge","java_edition","modrinth","paper","quilt"),

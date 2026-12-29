@@ -59,7 +59,8 @@ public final class ItemProtection implements Listener {
         // Solo se anula cuando el resultado PIERDE encantamientos (que es cuando el grindstone
         // los quitaría). Antes se anulaba siempre, así que una pieza de la Luna sin
         // encantamientos tampoco se podía reparar en el grindstone sin motivo.
-        if (result == null || result.getType().isAir() || !losesEnchants(moon, result)) return;
+        if (result == null || result.getType().isAir()) return;
+        if (!losesEnchants(moon, result) && !losesPower(top, result) && !losesPower(bottom, result)) return;
         e.setResult(null);
         if (e.getView().getPlayer() instanceof Player p) {
             long now = System.currentTimeMillis();
@@ -72,6 +73,14 @@ public final class ItemProtection implements Listener {
 
     /** ¿El resultado tiene menos encantamientos (o de menos nivel) que el original? Es la
      *  señal de que el grindstone los está quitando. */
+    private boolean losesPower(ItemStack original, ItemStack result) {
+        if (original == null || !original.hasItemMeta()) return false;
+        var key = plugin.progress.enchant;
+        var type = org.bukkit.persistence.PersistentDataType.STRING;
+        String power = original.getItemMeta().getPersistentDataContainer().get(key, type);
+        return power != null && !power.equals(result.getItemMeta().getPersistentDataContainer().get(key, type));
+    }
+
     private static boolean losesEnchants(ItemStack original, ItemStack result) {
         if (original == null || result == null) return false;
         var om = original.getItemMeta();
