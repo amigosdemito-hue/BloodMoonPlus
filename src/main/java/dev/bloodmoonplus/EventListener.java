@@ -170,7 +170,7 @@ public final class EventListener implements Listener {
         if (src instanceof Player p) plugin.bosses().addDamage(e.getEntity(), p, e.getFinalDamage());
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(EntityDeathEvent e) {
         LivingEntity ent = e.getEntity();
         if (!EventManager.isTagged(ent)) return;
@@ -279,6 +279,7 @@ public final class EventListener implements Listener {
             // SurvivorRewards.DisqualifyOnWorldLeave: abandonar el mundo del evento descalifica
             // de la recompensa de superviviente. La opción se leía pero nunca se aplicaba.
             s.activity.leave(e.getPlayer().getUniqueId());
+            s.dead.remove(e.getPlayer().getUniqueId());
             s.leftWorld.add(e.getPlayer().getUniqueId());
         }
     }

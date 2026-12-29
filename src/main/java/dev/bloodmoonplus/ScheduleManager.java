@@ -11,7 +11,7 @@ import java.time.format.TextStyle;
 import java.util.*;
 
 /**
- * Programación de eventos en 2 modos:
+ * Programación semanal, por intervalo o una tirada por noche de Minecraft.
  *
  * 1. "interval" — Cada N horas reales (ej. cada 72h = cada 3 días reales).
  *    Config: schedule.interval-hours: 72
@@ -153,7 +153,6 @@ public final class ScheduleManager {
         tickWeekly();
     }
 
-    /** Modo weekly: horarios fijos por día de la semana. */
     private void randomNight() {
         var c = plugin.getConfig();
         var worlds = resolveWorlds(List.of());

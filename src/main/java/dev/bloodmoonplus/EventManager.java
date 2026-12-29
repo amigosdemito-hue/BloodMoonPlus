@@ -65,6 +65,7 @@ public final class EventManager {
         /** Mobs de la Luna vivos en este mundo (horda + esbirros de jefe). Es lo que suma al pozo
          *  compartido de horde.max-alive-total; los jefes NO, que tienen cupo propio. Lo
          *  resincroniza countHordeAlive cada ~2 s. */
+        final Map<UUID, Long> lastHeal = new HashMap<>();
         final Map<UUID, Long> absent = new HashMap<>();
         int aliveTotal;
         /** Dificultad original del mundo, para restaurarla al terminar si fue forzada. */
@@ -370,9 +371,7 @@ public final class EventManager {
             plugin.getLogger().info("Dificultad de '" + w.getName() + "' subida a EASY durante el evento (estaba en Pacífico).");
         }
 
-        // El Wither vanilla (y los mobs de la horda) pueden romper bloques: NO tocamos
-        // la gamerule mob-griefing. La protección del terreno se hace por explosión
-        // (EntityExplodeEvent) y deja pasar al jefe de la Luna.
+        // La protección se aplica a las entidades del evento sin modificar gamerules.
 
         if (!resumed) {
             long minutes = Math.max(1, (endMs - startMs) / 60_000L);
@@ -476,6 +475,10 @@ public final class EventManager {
         s.dueBosses.clear();
         if (lockNight) setWorldTime(s.world, endTime);
         restoreDifficulty(s.world, s);
+        if (clearWeather && s.stormUntilMs > 0) {
+            s.world.setThundering(false);
+            s.world.setStorm(false);
+        }
 
         queue.removeIf(batch -> batch.session == s);
         plugin.progress.finish(s, natural);
@@ -738,6 +741,8 @@ public final class EventManager {
         if (orphan != null) {
             for (Session s : orphan) {
                 sessions.remove(s.world.getName());
+                queue.removeIf(batch -> batch.session == s);
+                plugin.progress.finish(s, false);
                 plugin.data().clearActive(s.world.getName());
                 // El mundo se descargó a mitad del evento y sus mobs quedaron guardados: en cuanto
                 // el mundo vuelva, el barrido de chunks los borra (no hay sesión que los cubra).
@@ -790,7 +795,10 @@ public final class EventManager {
         // tiempo se mantiene el cielo despejado (clear-weather).
         // Solo se despeja el cielo si la config lo pide: con clear-weather: false el clima
         // natural del mundo sigue su curso y no se le corta la tormenta al jugador.
-        if (clearWeather && w.hasStorm() && now > global.stormUntilMs) w.setStorm(false);
+        if (clearWeather && now > global.stormUntilMs) {
+            if (w.hasStorm()) w.setStorm(false);
+            if (w.isThundering()) w.setThundering(false);
+        }
         // clear-weather: el cielo se queda limpio. Antes se forzaba la tormenta cada tick y la
         // opción no hacía nada (el jugador veía lluvia y rayos toda la noche).
         if (!clearWeather && !w.isThundering()) w.setThundering(true);
@@ -1080,7 +1088,12 @@ public final class EventManager {
             Player p = Bukkit.getPlayer(b.player);
             if (!hordeEnabled || session(s.world) != s || p == null || !p.getWorld().equals(s.world)
                     || !eligible(p, s) || !room(p)) continue;
-            produce(b, p, take);
+            try {
+                produce(b, p, take);
+            } catch (RuntimeException err) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "No se pudo completar una horda en " + s.world.getName(), err);
+                continue;
+            }
             if (b.remaining > 0 && !b.sites.isEmpty()) queue.addLast(b);
         }
     }
@@ -1088,7 +1101,7 @@ public final class EventManager {
     private int produce(Batch b, Player p, int limit) {
         Session s = b.session;
         Location here = p.getLocation();
-        if (b.center == null || b.center.distanceSquared(here) > 1) {
+        if (b.center == null || b.center.distanceSquared(here) > .25) {
             b.center = here;
             b.sites.clear();
             b.sites.addAll(nearbySites(here, wet(p)));
@@ -1140,7 +1153,7 @@ public final class EventManager {
         int radius = type == EntityType.SPIDER ? 1 : 0;
         int height = type == EntityType.WITHER_SKELETON || type == EntityType.ENDERMAN ? 3 : 2;
         World w = loc.getWorld();
-        if (loc.getBlockY() + height > w.getMaxHeight()) return false;
+        if (loc.getBlockY() <= w.getMinHeight() || loc.getBlockY() + height > w.getMaxHeight()) return false;
         for (int x = -radius; x <= radius; x++) for (int z = -radius; z <= radius; z++) {
             int bx = loc.getBlockX() + x, bz = loc.getBlockZ() + z;
             if (!w.isChunkLoaded(bx >> 4, bz >> 4)) return false;
@@ -1190,7 +1203,11 @@ public final class EventManager {
 
     Location nearPlayer(Player target) {
         List<CloseHorde.Spot> sites = nearbySites(target.getLocation(), wet(target));
-        return sites.isEmpty() ? null : location(target.getWorld(), sites.getFirst());
+        for (var site : sites) {
+            Location loc = location(target.getWorld(), site);
+            if (fits(loc, EntityType.ZOMBIE)) return loc;
+        }
+        return null;
     }
 
     private static boolean drySite(World w, int x, int y, int z) {
@@ -1397,19 +1414,20 @@ public final class EventManager {
         int total = 0;
         Map<UUID, Integer> owned = new HashMap<>();
         for (LivingEntity le : w.getLivingEntities()) {
-            if (!isTagged(le)) continue;
+            if (le.isDead() || !le.isValid() || !isTagged(le)) continue;
             // El jefe no ocupa ni el pozo ni el techo de 40: tiene su cupo propio.
             if (le.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) continue;
             UUID owner = ownerOf(le);
-            if (owner != null && active != null && (Bukkit.getPlayer(owner) == null || !w.equals(Bukkit.getPlayer(owner).getWorld()))) {
+            Player holder = owner == null ? null : Bukkit.getPlayer(owner);
+            if (owner != null && active != null && (holder == null || !w.equals(holder.getWorld()))) {
                 missing.add(owner);
                 if (now - active.absent.computeIfAbsent(owner, k -> now) >= expiry) {
                     le.remove();
-                    aliveByPlayer.remove(owner);
+                    if (holder == null) aliveByPlayer.remove(owner);
                     continue;
                 }
             }
-            if (active != null) plugin.mutations.pulse(le, owner);
+            if (active != null) plugin.mutations.pulse(le, holder);
             total++;
             n++;
             if (owner != null) owned.merge(owner, 1, Integer::sum);
@@ -1456,6 +1474,7 @@ public final class EventManager {
     }
 
     public int removeTagged(World w) {
+        queue.removeIf(batch -> batch.session.world == w);
         int n = 0;
         Set<UUID> owners = new HashSet<>();
         for (LivingEntity le : w.getLivingEntities()) {
@@ -1466,7 +1485,10 @@ public final class EventManager {
             n++;
         }
         // Sin mobs vivos tampoco quedan cupos de esos jugadores ni hueco ocupado en el pozo.
-        for (UUID id : owners) aliveByPlayer.remove(id);
+        for (UUID id : owners) {
+            Player owner = Bukkit.getPlayer(id);
+            if (owner == null || w.equals(owner.getWorld())) aliveByPlayer.remove(id);
+        }
         Session s = session(w);
         if (s != null) s.aliveTotal = 0;
         return n;

@@ -9,7 +9,6 @@ import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-import org.bukkit.util.Vector;
 
 final class Mutations implements Listener {
     enum Kind {
@@ -72,10 +71,9 @@ final class Mutations implements Listener {
     }
 
     // Una sola pasada junto al recuento de la horda, sin temporizadores por criatura.
-    void pulse(LivingEntity m, UUID owner) {
+    void pulse(LivingEntity m, Player p) {
         Kind k = kind(m);
-        if (k == null || owner == null || m.isDead()) return;
-        Player p = Bukkit.getPlayer(owner);
+        if (k == null || m.isDead()) return;
         if (p == null || !p.getWorld().equals(m.getWorld()) || p.isDead()) return;
         if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) return;
         double distance = m.getLocation().distanceSquared(p.getLocation());
@@ -127,7 +125,7 @@ final class Mutations implements Listener {
     public void revive(EntityDeathEvent event) {
         LivingEntity dead = event.getEntity();
         UUID owner = EventManager.ownerOf(dead);
-        if (owner == null || !EventManager.isTagged(dead) || dead.getScoreboardTags().contains("bmp_raised")
+        if (owner == null || plugin.bosses().isBoss(dead) || dead.getPersistentDataContainer().has(Keys.BOSS) || !EventManager.isTagged(dead) || dead.getScoreboardTags().contains("bmp_raised")
                 || dead.getScoreboardTags().contains(EventManager.BOSS_TAG)
                 || dead.getScoreboardTags().contains(BossManager.MINION_TAG)) return;
         var s = plugin.events().session(dead.getWorld());
@@ -148,19 +146,26 @@ final class Mutations implements Listener {
     }
 
     boolean intercept(Player p, EventManager.Session s, boolean noGround) {
-        if (EventManager.wet(p)) return false;
+        if (EventManager.wet(p) || !plugin.events().eligible(p,s)) return false;
         Location here = p.getLocation();
         boolean flying = p.isGliding();
         boolean tower = noGround && here.getBlock().getRelative(0,-1,0).getType().isSolid()
                 && here.getBlock().getLightFromSky() >= 12;
-        if (!flying && !noGround) return false;
+        boolean enclosed = false;
+        if (!tower && !flying && here.getBlock().getLightFromSky() == 0) {
+            for (int height = 2; height <= 5 && here.getBlockY()+height < here.getWorld().getMaxHeight(); height++)
+                if (!here.getBlock().getRelative(0,height,0).isPassable()) { enclosed = true; break; }
+        }
+        if (!flying && !tower && !enclosed) return false;
         EntityType type = flying || tower ? EntityType.PHANTOM : EntityType.VEX;
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < (enclosed ? 24 : 12); i++) {
             double angle = i * Math.PI / 6;
-            Location site = here.clone().add(Math.cos(angle)*3, 1, Math.sin(angle)*3);
+            double radius = i < 12 ? 3 : 1.6;
+            Location site = here.clone().add(Math.cos(angle)*radius, flying || tower ? 1 : 0, Math.sin(angle)*radius);
             if (!EventManager.fits(site, type) || site.clone().subtract(0, 1, 0).getBlock().isLiquid()) continue;
             LivingEntity mob = plugin.events().spawnMinion(site, type, s.difficulty, p);
             if (mob == null) return false;
+            mob.setPersistent(false);
             mark(mob, Kind.HUNTER, flying || tower ? "Aéreo · " : "Espectro · ");
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (mob.isValid()) { plugin.events().onHordeMobKilled(mob); mob.remove(); }

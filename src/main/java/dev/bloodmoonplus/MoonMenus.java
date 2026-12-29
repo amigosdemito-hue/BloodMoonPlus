@@ -15,7 +15,7 @@ final class MoonMenus implements Listener {
     private record Offer(String key, Material material, String name, String effect, int cost) {}
     private static final List<Offer> OFFERS = List.of(
             new Offer("apple",Material.GOLDEN_APPLE,"Manzana dorada","Recupera fuerzas",15),
-            new Offer("hunger",Material.DIAMOND_SWORD,"Sed de sangre","Cura 15% del daño de un golpe cargado contra la horda",90),
+            new Offer("hunger",Material.DIAMOND_SWORD,"Sed de sangre","Cura 15% del daño directo a la horda · 0,65 s",90),
             new Offer("execution",Material.NETHERITE_SWORD,"Veredicto","Daño +35% a enemigos lunares con 30% de vida o menos",120));
 
     private static final class View implements InventoryHolder {
@@ -122,7 +122,7 @@ final class MoonMenus implements Listener {
             p.sendMessage("Precio actualizado o saldo insuficiente."); return;
         }
         int free = p.getInventory().firstEmpty();
-        if (free < 0) { p.sendMessage("Necesitas un espacio libre."); return; }
+        if (free < 0 || free >= p.getInventory().getStorageContents().length) { p.sendMessage("Necesitas un espacio libre."); return; }
         ItemStack product = new ItemStack(o.material);
         if (o.material != Material.GOLDEN_APPLE) {
             product = icon(o.material,"<red>"+o.name,o.effect);
@@ -132,8 +132,12 @@ final class MoonMenus implements Listener {
             product.setItemMeta(meta);
         }
         progress.add(p,"balance",-quoted);
+        if (!plugin.data().saveNow()) {
+            progress.add(p,"balance",quoted);
+            p.sendMessage("Compra cancelada. No se pudo guardar el saldo.");
+            return;
+        }
         p.getInventory().setItem(free, product);
-        plugin.data().saveNow();
         p.sendMessage("Compra completada · "+o.name);
     }
 

@@ -13,5 +13,8 @@ final class InvasionRules {
     static long credit(long previous, long now) {
         return previous <= 0 ? 0 : Math.clamp(now - previous, 0L, 2000L);
     }
+    static int streak(long previous, long won, int count) {
+        return previous >= 0 && won == previous ? 1 + Math.clamp(count, 0, 999999) : 1;
+    }
     static boolean canSpend(int balance, int price) { return price > 0 && balance >= price; }
 }

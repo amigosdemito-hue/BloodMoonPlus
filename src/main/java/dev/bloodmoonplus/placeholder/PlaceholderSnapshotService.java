@@ -81,8 +81,8 @@ public final class PlaceholderSnapshotService {
                 snap = new PlayerPlaceholderState(
                         p.getUniqueId(), p.getName(),
                         true, secs, pct,
-                        !own.died.contains(p.getUniqueId()),
-                        own.died.contains(p.getUniqueId()) ? "placeholder.disqualified" : "placeholder.eligible"
+                        !own.died.contains(p.getUniqueId()) && !own.idle(p.getUniqueId()),
+                        own.died.contains(p.getUniqueId()) || own.idle(p.getUniqueId()) ? "placeholder.disqualified" : "placeholder.eligible"
                 );
             }
             playerCache.put(p.getUniqueId(), snap);

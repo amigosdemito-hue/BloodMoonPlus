@@ -227,4 +227,18 @@ class ConfigUpdaterTest {
         }
         return n;
     }
+
+    @Test void versionFiveKeepsExplicitHordeSettings() throws Exception {
+        String bundled = Files.readString(new File("src/main/resources/config.yml").toPath(), StandardCharsets.UTF_8);
+        String before = "config-version: 5\nhorde:\n  interval-seconds: 30\n  base-size: 10\n  wave-max-size: 10\n";
+        var merged = ConfigUpdater.merge(before, bundled);
+        assertNotNull(merged.text());
+        var yaml = load(merged.text());
+        assertEquals(30, yaml.getInt("horde.interval-seconds"));
+        assertEquals(10, yaml.getInt("horde.base-size"));
+        assertEquals(10, yaml.getInt("horde.wave-max-size"));
+        assertEquals(16, yaml.getInt("invasion.spawns-per-tick"));
+        assertEquals(90, yaml.getInt("invasion.shop.hunger"));
+        assertEquals(merged.text(), ConfigUpdater.merge(merged.text(), bundled).text());
+    }
 }

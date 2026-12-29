@@ -149,7 +149,8 @@ final class ConfigUpdater {
         } catch (RuntimeException ex) {
             return null;
         }
-        lines = promoteDefaults(lines, promoted);
+        // Desde v5, 10 o 30 ya son ajustes explícitos del administrador.
+        if (userVersion < 5) lines = promoteDefaults(lines, promoted);
         if (added.isEmpty() && promoted.isEmpty()) return new Result(userText, List.of(), List.of(), userVersion);
 
         lines = withVersion(lines, bundledVersion);

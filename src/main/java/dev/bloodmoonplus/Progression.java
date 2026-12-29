@@ -78,7 +78,7 @@ final class Progression implements Listener {
         if (!(sender instanceof Player p)) { sender.sendMessage("Este comando requiere un jugador."); return; }
         switch (name) {
             case "stats" -> p.sendMessage(Util.mini("<gold>Fragmentos " + value(p,"balance") + " <gray>· Bajas "
-                    + value(p,"kills") + " · Jefes " + value(p,"bosses") + " · Racha " + value(p,"streak")));
+                    + value(p,"kills") + " · Jefes " + value(p,"bosses") + " · Racha " + value(p,"streaks." + p.getWorld().getUID())));
             case "misiones" -> {
                 var s = plugin.events().session(p.getWorld());
                 if (s == null) { p.sendMessage("No hay Luna de Sangre en este mundo."); return; }
@@ -150,7 +150,7 @@ final class Progression implements Listener {
         Round r = rounds.get(s);
         if (r == null || r.hit == null || !r.hit.equals(e.getRightClicked())) return;
         e.setCancelled(true);
-        if (!plugin.events().eligible(p,s) || p.getLocation().distanceSquared(r.hit.getLocation()) > 25) return;
+        if (!plugin.events().eligible(p,s) || System.currentTimeMillis() >= r.expires || p.getLocation().distanceSquared(r.hit.getLocation()) > 25) return;
         r.remove();
         add(p, "balance", 10);
         plugin.loot().giveOrDrop(p, new ItemStack(Material.GOLDEN_APPLE, 2));
@@ -171,8 +171,12 @@ final class Progression implements Listener {
         boolean boss = mob.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING);
         add(p,"kills",1);
         if (boss) add(p,"bosses",1);
-        add(p,"balance",boss ? 20 : 1);
-        if (r.kills.merge(id, 1, Integer::sum) == goal("personal",25)) {
+        int personal = r.kills.merge(id, 1, Integer::sum);
+        int reward = boss ? 20 : 1;
+        add(p,"balance",reward);
+        if (boss || personal == 1)
+            p.sendMessage("+" + reward + " fragmentos · /luna tienda · /luna misiones · /luna bestiario");
+        if (personal == goal("personal",25)) {
             add(p,"balance",15);
             p.sendMessage("Cacería completada · +15 fragmentos");
         }
@@ -199,8 +203,9 @@ final class Progression implements Listener {
                     || !plugin.events().eligible(p,s) || end - s.joinedAtMs.getOrDefault(id,end)
                     < plugin.getConfig().getInt("invasion.streak-min-seconds",120) * 1000L) continue;
             String last = path(p) + "last." + s.world.getUID();
-            int streak = plugin.data().read(y -> y.getLong(last,-2)) == prior ? value(p,"streak")+1 : 1;
-            plugin.data().update(y -> { y.set(last, s.startMs); y.set(path(p)+"streak",streak); });
+            String key = "streaks." + s.world.getUID();
+            int streak = InvasionRules.streak(prior, plugin.data().read(y -> y.getLong(last,-2)), value(p,key));
+            plugin.data().update(y -> { y.set(last, s.startMs); y.set(path(p)+key,streak); });
             int reward = 5 * Math.min(10,streak);
             add(p,"balance",reward);
             p.sendMessage("Sobreviviste · Racha " + streak + " · +" + reward + " fragmentos");
@@ -218,7 +223,22 @@ final class Progression implements Listener {
         if (!item.hasItemMeta()) return;
         String power = item.getItemMeta().getPersistentDataContainer().get(enchant, PersistentDataType.STRING);
         if ("execution".equals(power) && mob.getHealth() <= Util.maxHealth(mob)*.3) e.setDamage(e.getDamage()*1.35);
-        if ("hunger".equals(power) && e.getFinalDamage() > 0 && !p.isDead() && p.getAttackCooldown() >= .85)
-            p.setHealth(Math.min(Util.maxHealth(p), p.getHealth() + Math.min(2, e.getFinalDamage()*.15)));
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
+    public void leech(EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof Player p) || e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                || !EventManager.isTagged(e.getEntity()) || !plugin.events().isActive(p.getWorld())
+                || e.getFinalDamage() <= 0 || p.isDead()) return;
+        var item = p.getInventory().getItemInMainHand();
+        if (!item.hasItemMeta()) return;
+        var power = item.getItemMeta().getPersistentDataContainer().get(enchant, PersistentDataType.STRING);
+        if ("hunger".equals(power)) {
+            long now = System.currentTimeMillis();
+            var s = plugin.events().session(p.getWorld());
+            if (now - s.lastHeal.getOrDefault(p.getUniqueId(),0L) < 650) return;
+            s.lastHeal.put(p.getUniqueId(),now);
+            p.setHealth(Math.min(Util.maxHealth(p),p.getHealth() + Math.min(2,e.getFinalDamage()*.15)));
+        }
     }
 }

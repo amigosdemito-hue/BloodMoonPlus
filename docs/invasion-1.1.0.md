@@ -1,0 +1,56 @@
+# BloodMoonPlus 1.1.0 · Invasión Carmesí
+
+La actualización usa Java 25 y mantiene la API mínima declarada de Paper 26.2. El plugin actualiza la configuración a v6 con copia previa. Conserva las decisiones de una configuración v5. En instalaciones anteriores a v5 se migran los tamaños históricos de 7 o 10 y el intervalo de 30 segundos.
+
+## Comandos
+
+| Comando | Función |
+|---|---|
+| `/luna tienda` | Muestra el saldo y pide confirmación antes de cobrar. Requiere una ranura libre. |
+| `/luna bestiario` | Describe las diez mutaciones. Pulsa un jefe para ver sus habilidades. |
+| `/luna misiones` | Objetivo personal y objetivo compartido del mundo actual. |
+| `/luna stats` | Saldo, bajas, jefes y racha en ese mundo. |
+| `/luna top` | Diez mayores recuentos históricos de bajas desde esta actualización. |
+| `/luna debug` | Con permiso bloodmoon.admin muestra TPS, criaturas contabilizadas, lotes y presupuesto. |
+
+## Combate
+
+Las oleadas automáticas buscan 16 enemigos por participante cada 18 segundos con dificultad base. El límite es de 40 por jugador y 1000 en total para hordas y esbirros cargados. Los jefes tienen su propio cupo. El terreno y la ocupación pueden reducir el número real. Los lotes se alternan en grupos de hasta cuatro. La cola tiene un presupuesto de 16 intentos por tick, 8 por debajo de 18 TPS y 4 por debajo de 16 TPS. Los jefes, las habilidades y el comando dirigido a un jugador se gestionan aparte.
+
+La horda terrestre busca suelo seco a 3–4 bloques. Al nadar o ir en barco se permite una orilla desde 1,5 bloques. Si no existe un lugar válido, una cuenta regresiva avisa de los rayos cada tres segundos. Cada impacto aplica 12 puntos de daño base. `horde.water-lightning.damage: 0` desactiva el daño. El daño final depende del equipo y de otros plugins.
+
+Las torres y los espacios cerrados se detectan mediante el terreno y la luz. Los cazadores aéreos y los espectros duran hasta 20 segundos. El tejedor usa lentitud y partículas de telaraña sin colocar bloques. Para desactivar estos cazadores establece `invasion.anti-shelter` en false. La protección de terreno incluye las explosiones de los jefes con `event.protect-terrain` activo.
+
+| Oleada del ciclo | Cambio |
+|---|---|
+| 1–4 y ordinarias | Probabilidad base de mutar del 20 % |
+| 5 | Élite con más vida |
+| 6–9 | Mutación garantizada |
+| 10 | El primer enemigo terrestre de cada lote de jugador es un minijefe |
+| 15 | Oscuridad durante 10 segundos |
+| 20 | Esqueletos si están disponibles en la lista de mobs |
+| 25 | Tormenta carmesí, rayo visual y debilidad |
+| 30 | Capitanes que refuerzan a otros enemigos |
+
+El ciclo se repite con un 10 % adicional de vida por vuelta, hasta un 50 %. Se ajusta con `invasion.cycle-growth` y `invasion.max-growth`. Las oleadas manuales no hacen avanzar el ciclo.
+
+## Progreso
+
+Cada baja válida da un fragmento y cada jefe da 20. Los resucitados no dan fragmentos ni cuentan para las misiones. Las metas iniciales son 25 bajas personales por 15 fragmentos y 150 del mundo por 25 para cada colaborador elegible presente. Cada cinco oleadas hay un cofre de suministros en terreno seco durante un minuto. El primer jugador elegible que lo abra recibe diez fragmentos, dos manzanas doradas y ocho filetes. El cofre es una entidad temporal.
+
+Sobrevivir a un final natural sin abandonar el mundo, morir ni quedar inactivo, con al menos 120 segundos de participación, concede cinco fragmentos por noche consecutiva hasta 50. El umbral de inactividad es de 180 segundos. El saldo, las bajas y las rachas se guardan en data.yml. Las misiones, los temporizadores de participación y el número de oleada son de la sesión en memoria y se reinician al reiniciar el servidor.
+
+La tienda ofrece una manzana dorada por 15 fragmentos y dos espadas con efectos exclusivos del plugin. Sed de sangre cuesta 90 y cura el 15 % del daño directo hasta dos puntos cada 0,65 segundos. Veredicto cuesta 120 y aumenta el daño un 35 % al atacar criaturas lunares con 30 % de vida o menos. Los efectos se guardan como datos del objeto y se activan en combate durante la Luna. Precios en `invasion.shop`.
+
+## Agenda
+
+Se conserva el calendario semanal. Para usar el sorteo por noche cambia `schedule.mode` a `random-night` y ajusta `invasion.night-chance` entre 0 y 1. El valor inicial equivale al 20 %. En modo global se toma el primer mundo normal de la lista como reloj y se realiza una sola tirada para el conjunto.
+
+## Pruebas de aceptación en Paper
+
+- Iniciar una Luna en tierra con dos jugadores juntos y revisar el espacio de aparición de arañas y esqueletos del Wither.
+- Entrar en aguas profundas en barco y a nado. Comprobar el aviso, la repetición de rayos y su cancelación al acercarse a la orilla.
+- Confirmar compras con saldo exacto, inventario lleno y doble clic. Verificar el saldo tras reiniciar.
+- Probar misiones, cofre, efectos de armas y menús en Java y Bedrock con Geyser.
+- Desconectarse y volver, cambiar de mundo y completar dos noches consecutivas. Revisar las recompensas y la inactividad.
+- Medir TPS, MSPT y tráfico con 50 y 100 jugadores. Comprobar la cola con `/luna debug` y cancelarla con `/luna killmobs`.

@@ -416,9 +416,9 @@ public final class BossManager {
         Location loc = boss.getLocation().add(0, 1, 0);
         w.playSound(loc, Sound.ENTITY_ENDER_DRAGON_GROWL, 2f, 0.4f);
         w.playSound(loc, Sound.ENTITY_WITHER_SPAWN, 1.5f, 0.5f);
-        w.spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 120, 1.4, 1.4, 1.4, 0.05);
-        w.spawnParticle(Particle.FLAME, loc, 120, 1.4, 1.4, 1.4, 0.08);
-        w.spawnParticle(Particle.DUST, loc, 90, 1.4, 1.4, 1.4, 0.05,
+        if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 120, 1.4, 1.4, 1.4, 0.05);
+        if (plugin.events().particles()) w.spawnParticle(Particle.FLAME, loc, 120, 1.4, 1.4, 1.4, 0.08);
+        if (plugin.events().particles()) w.spawnParticle(Particle.DUST, loc, 90, 1.4, 1.4, 1.4, 0.05,
                 new Particle.DustOptions(org.bukkit.Color.fromRGB(255, 0, 0), 2.2f));
         // Recarga inmediata de todas las habilidades
         long now = System.currentTimeMillis();
@@ -526,7 +526,7 @@ public final class BossManager {
                     if (loc != null && EventManager.fits(loc, type)) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, 1.5f, 0.8f);
-                w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
                 return true;
             }
             case "SLAM" -> {
@@ -541,7 +541,7 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(1.1).setY(0.55));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 1.5f, 0.7f);
-                w.spawnParticle(Particle.CLOUD, boss.getLocation(), 70, radius / 2, 0.3, radius / 2, 0.08);
+                if (plugin.events().particles()) w.spawnParticle(Particle.CLOUD, boss.getLocation(), 70, radius / 2, 0.3, radius / 2, 0.08);
                 return true;
             }
             case "LIGHTNING" -> {
@@ -565,7 +565,7 @@ public final class BossManager {
                 List<Player> hit = nearbyPlayers(boss, radius);
                 if (hit.isEmpty()) return false;
                 for (Player p : hit) p.addPotionEffect(new PotionEffect(type, secs * 20, amp));
-                w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 60, radius / 3, 1, radius / 3, 0.02);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 60, radius / 3, 1, radius / 3, 0.02);
                 return true;
             }
             // ------------------------------------------------------- habilidades avanzadas (Plus 2.0)
@@ -582,8 +582,8 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(1.8).setY(0.7));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 1f);
-                w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
-                w.spawnParticle(Particle.SCULK_SOUL, boss.getLocation().add(0, 1, 0), 40, radius / 3, 1, radius / 3, 0.02);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SCULK_SOUL, boss.getLocation().add(0, 1, 0), 40, radius / 3, 1, radius / 3, 0.02);
                 return true;
             }
             case "PULL" -> {
@@ -598,7 +598,7 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(power).setY(0.35));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.5f, 0.7f);
-                w.spawnParticle(Particle.SQUID_INK, boss.getLocation().add(0, 1, 0), 50, radius / 3, 1, radius / 3, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SQUID_INK, boss.getLocation().add(0, 1, 0), 50, radius / 3, 1, radius / 3, 0.05);
                 return true;
             }
             case "VORTEX" -> {
@@ -623,7 +623,7 @@ public final class BossManager {
                         if (ticks-- <= 0 || vb.isDead() || !vb.isValid()) { cancel(); return; }
                         World vw = vb.getWorld();
                         Location bl = vb.getLocation();
-                        vw.spawnParticle(Particle.PORTAL, bl.clone().add(0, 1.2, 0), 30, 1.2, 1.2, 1.2, 0.3);
+                        if (plugin.events().particles()) vw.spawnParticle(Particle.PORTAL, bl.clone().add(0, 1.2, 0), 30, 1.2, 1.2, 1.2, 0.3);
                         for (Player p : vw.getPlayers()) {
                             if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) continue;
                             if (!p.getWorld().equals(vw)) continue;
@@ -688,7 +688,7 @@ public final class BossManager {
                             if (away.lengthSquared() > 0.01) p.setVelocity(away.normalize().multiply(1.2).setY(0.5));
                         }
                     }
-                    fb.getWorld().spawnParticle(Particle.CLOUD, fb.getLocation(), 10, 0.4, 0.2, 0.4, 0.05);
+                    if (plugin.events().particles()) fb.getWorld().spawnParticle(Particle.CLOUD, fb.getLocation(), 10, 0.4, 0.2, 0.4, 0.05);
                 }, 0L, 2L);
                 return true;
             }
@@ -708,9 +708,9 @@ public final class BossManager {
                 w.playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 3f, 0.5f);
                 w.playSound(loc, Sound.ENTITY_DRAGON_FIREBALL_EXPLODE, 2f, 0.6f);
                 // Partículas contenidas: una detonación no debe costar cientos de paquetes.
-                w.spawnParticle(Particle.EXPLOSION_EMITTER, loc, 1);
-                w.spawnParticle(Particle.FLAME, loc, 60, radius / 2.5, 0.6, radius / 2.5, 0.06);
-                w.spawnParticle(Particle.SMOKE, loc, 35, radius / 3, 0.5, radius / 3, 0.04);
+                if (plugin.events().particles()) w.spawnParticle(Particle.EXPLOSION_EMITTER, loc, 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.FLAME, loc, 60, radius / 2.5, 0.6, radius / 2.5, 0.06);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SMOKE, loc, 35, radius / 3, 0.5, radius / 3, 0.04);
                 // Fase enloquecida: la explosión revienta el terreno (cráter de ~6 bloques).
                 // En fase normal solo empuja, para no destruir el mapa cada 50 s.
                 if (bi.enraged && !plugin.events().protectTerrain()) blastTerrain(w, loc, 6);
@@ -757,7 +757,7 @@ public final class BossManager {
                 }
                 if (spawned == 0) return true; // Sin suelo seco: respetar la recarga.
                 w.playSound(boss.getLocation(), Sound.ENTITY_CREEPER_PRIMED, 1.5f, 0.7f);
-                w.spawnParticle(Particle.SMOKE, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SMOKE, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
                 return true;
             }
             case "ROAR" -> {
@@ -772,8 +772,8 @@ public final class BossManager {
                 if (hit.isEmpty()) return false;
                 for (Player p : hit) p.addPotionEffect(new PotionEffect(type, secs * 20, amp));
                 w.playSound(boss.getLocation(), Sound.ENTITY_RAVAGER_ROAR, 2f, 0.5f);
-                w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
-                w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 50, radius / 4, 1, radius / 4, 0.03);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 50, radius / 4, 1, radius / 4, 0.03);
                 return true;
             }
             case "GUARD" -> {
@@ -782,7 +782,7 @@ public final class BossManager {
                 boss.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, secs * 20, 2));
                 boss.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, secs * 20, 3));
                 w.playSound(boss.getLocation(), Sound.ITEM_SHIELD_BLOCK, 1.5f, 1f);
-                w.spawnParticle(Particle.ENCHANT, boss.getLocation().add(0, 1, 0), 40, 0.6, 0.8, 0.6, 0.4);
+                if (plugin.events().particles()) w.spawnParticle(Particle.ENCHANT, boss.getLocation().add(0, 1, 0), 40, 0.6, 0.8, 0.6, 0.4);
                 return true;
             }
             case "SELF_HEAL" -> {
@@ -792,8 +792,8 @@ public final class BossManager {
                 if (boss.getHealth() >= max - 0.5) return false;
                 boss.setHealth(Math.min(max, boss.getHealth() + amount));
                 w.playSound(boss.getLocation(), Sound.ENTITY_WITHER_HURT, 1.4f, 0.5f);
-                w.spawnParticle(Particle.HEART, boss.getLocation().add(0, 1.5, 0), 24, 0.7, 0.8, 0.7, 0.05);
-                w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 30, 0.6, 0.8, 0.6, 0.03);
+                if (plugin.events().particles()) w.spawnParticle(Particle.HEART, boss.getLocation().add(0, 1.5, 0), 24, 0.7, 0.8, 0.7, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 30, 0.6, 0.8, 0.6, 0.03);
                 return true;
             }
             default -> { return false; }

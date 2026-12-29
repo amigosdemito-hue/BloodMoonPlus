@@ -5,6 +5,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -41,16 +44,23 @@ public final class DataStore {
         try { dirty = true; action.accept(cfg); } finally { lock.unlock(); }
     }
 
-    void saveNow() {
+    boolean saveNow() {
         lock.lock();
         try {
             try {
-                cfg.save(file);
+                var tmp = file.toPath().resolveSibling("data.yml.tmp");
+                cfg.save(tmp.toFile());
+                try {
+                    Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ex) {
+                    Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
             } catch (IOException e) {
                 plugin.getLogger().warning("No se pudo guardar data.yml: " + e.getMessage());
-                return;
+                return false;
             }
             dirty = false;
+            return true;
         } finally {
             lock.unlock();
         }
