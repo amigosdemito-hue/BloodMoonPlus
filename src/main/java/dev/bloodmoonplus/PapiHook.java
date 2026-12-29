@@ -271,6 +271,14 @@ public final class PapiHook extends PlaceholderExpansion {
         var def = plugin.items().get(itemId);
         if (def == null) return "?";
         for (var table : plugin.loot().allTables()) {
+            if (plugin.rewards.tables.contains(table.id)) {
+                if (table.guaranteed.stream().anyMatch(e -> e.item().equals(itemId))) return "100%";
+                if (table.effective.stream().anyMatch(e -> e.item().equals(itemId))) {
+                    double chance = plugin.loot().baseOdds(table).getOrDefault(itemId, 0.0);
+                    return String.format(java.util.Locale.ROOT, "%.2f%%", chance * 100);
+                }
+                continue;
+            }
             for (var entry : table.effective) {
                 if (entry.item().equals(itemId)) {
                     return Math.round(entry.dropChance() * 100) + "%";

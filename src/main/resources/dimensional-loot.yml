@@ -1,0 +1,425 @@
+# BloodMoonPlus · Botín dimensional
+# Los IDs nether_ y end_ se mantienen separados de items.yml y loot.yml.
+# Los pesos de rareza son relativos. Una tirada por tabla, además de guaranteed.
+# Los amuletos se activan en la mano secundaria o la ranura 9 durante la Luna de su dimensión.
+items:
+  nether_sal:
+    material: QUARTZ
+    rarity: COMUN
+    name: "<white>Sal de las Calderas"
+    lore: ["<gray>Cristal de las fallas volcánicas.", "<gold>Nether · Horda"]
+  nether_brasa:
+    material: BLAZE_POWDER
+    rarity: POCO_COMUN
+    name: "<green>Brasa del Bastión"
+    lore: ["<gray>Polvo para alimentar el fuego.", "<gold>Nether · Horda"]
+  nether_coraza:
+    material: DIAMOND_CHESTPLATE
+    rarity: EPICO
+    name: "<light_purple>Coraza de Basalto"
+    lore: ["<gray>Forjada en la piel de un hoglin.", "<gold>Nether · Colmillo de Basalto"]
+    enchants: { fire_protection: 4, unbreaking: 3, mending: 1 }
+  nether_reserva:
+    material: GOLDEN_CARROT
+    rarity: RARO
+    name: "<aqua>Reserva de la Forja"
+    lore: ["<gray>Ración de los herreros del abismo.", "<gold>Nether · Jefes"]
+  nether_medalla:
+    material: NETHER_BRICK
+    rarity: EPICO
+    name: "<light_purple>Insignia del Crisol"
+    lore: ["<gray>Distinción al mayor daño infligido.", "<gold>Nether · Mayor daño"]
+    glow: true
+  nether_pago:
+    material: GOLD_INGOT
+    rarity: RARO
+    name: "<aqua>Lingote del Ducado"
+    lore: ["<gray>Tributo de las cámaras del bastión.", "<gold>Nether · Mayor daño"]
+  nether_guardia:
+    material: IRON_AXE
+    rarity: RARO
+    name: "<aqua>Rompepuertas"
+    lore: ["<gray>El filo de la primera línea.", "<gold>Nether · Guardia del Bastión"]
+    enchants: { sharpness: 3, unbreaking: 2 }
+  nether_segador:
+    material: IRON_SWORD
+    rarity: RARO
+    name: "<aqua>Hoz de Ceniza"
+    lore: ["<gray>Corta incluso el hueso abrasado.", "<gold>Nether · Segador de Ceniza"]
+    enchants: { smite: 4, looting: 2 }
+  nether_ascua:
+    material: BOW
+    rarity: RARO
+    name: "<aqua>Arco de Pavesas"
+    lore: ["<gray>Cada flecha lleva una chispa.", "<gold>Nether · Ascua Errante"]
+    enchants: { flame: 1, power: 3 }
+  nether_ballestero:
+    material: CROSSBOW
+    rarity: RARO
+    name: "<aqua>Descarga del Abismo"
+    lore: ["<gray>Atraviesa las filas del bastión.", "<gold>Nether · Ballestero del Abismo"]
+    enchants: { quick_charge: 2, piercing: 3 }
+  nether_colmillo:
+    material: DIAMOND_BOOTS
+    rarity: RARO
+    name: "<aqua>Botas de Escoria"
+    lore: ["<gray>Corre sobre la arena de almas.", "<gold>Nether · Colmillo de Basalto"]
+    enchants: { soul_speed: 2, fire_protection: 3 }
+  nether_amuleto_duque:
+    material: GOLD_NUGGET
+    rarity: EPICO
+    name: "<light_purple>Sello del Duque"
+    lore: ["<gray>Secundaria o 9 · −12% daño de la Luna", "<gold>Nether · Duque del Bastión"]
+    charm: ward
+    glow: true
+  nether_reliquia_duque:
+    material: NETHERITE_AXE
+    rarity: LEGENDARIO
+    name: "<gold><bold>Hacha del Ducado"
+    lore: ["<gray>Abre las puertas del bastión.", "<gold>Nether · Duque del Bastión"]
+    enchants: { sharpness: 5, unbreaking: 3, efficiency: 4 }
+  nether_mitico_duque:
+    material: NETHERITE_CHESTPLATE
+    rarity: MITICO
+    name: "<red><bold>Mandato del Duque"
+    lore: ["<gray>La armadura de la última guardia.", "<gold>Nether · Mayor daño · Duque del Bastión"]
+    enchants: { protection: 4, thorns: 3, unbreaking: 3, mending: 1 }
+  nether_amuleto_sol:
+    material: MAGMA_CREAM
+    rarity: EPICO
+    name: "<light_purple>Corazón de Escoria"
+    lore: ["<gray>Secundaria o 9 · Al matar, ignífugo 6 s", "<gold>Nether · Sol de Escoria"]
+    charm: embers
+    glow: true
+  nether_reliquia_sol:
+    material: BOW
+    rarity: LEGENDARIO
+    name: "<gold><bold>Arco del Mediodía"
+    lore: ["<gray>El sol arde bajo la roca.", "<gold>Nether · Sol de Escoria"]
+    enchants: { power: 5, flame: 1, infinity: 1, unbreaking: 3 }
+  nether_mitico_sol:
+    material: NETHERITE_HELMET
+    rarity: MITICO
+    name: "<red><bold>Corona del Sol"
+    lore: ["<gray>Lleva la llama de un sol cautivo.", "<gold>Nether · Mayor daño · Sol de Escoria"]
+    enchants: { fire_protection: 4, respiration: 3, unbreaking: 3, mending: 1 }
+  nether_amuleto_soberano:
+    material: CHARCOAL
+    rarity: EPICO
+    name: "<light_purple>Juramento de Ceniza"
+    lore: ["<gray>Secundaria o 9 · +10% daño a la horda", "<gold>Nether · Soberano de Ceniza"]
+    charm: fury
+    glow: true
+  nether_reliquia_soberano:
+    material: NETHERITE_SWORD
+    rarity: LEGENDARIO
+    name: "<gold><bold>Espada del Ocaso"
+    lore: ["<gray>El último juramento del soberano.", "<gold>Nether · Soberano de Ceniza"]
+    enchants: { sharpness: 5, fire_aspect: 2, looting: 3, unbreaking: 3 }
+  nether_mitico_soberano:
+    material: MACE
+    rarity: MITICO
+    name: "<red><bold>Veredicto de las Brasas"
+    lore: ["<gray>La ceniza vuelve a caer.", "<gold>Nether · Mayor daño · Soberano de Ceniza"]
+    enchants: { density: 5, wind_burst: 2, unbreaking: 3, mending: 1 }
+  end_pulpa:
+    material: CHORUS_FRUIT
+    rarity: COMUN
+    name: "<white>Pulpa de Coro"
+    lore: ["<gray>Su sabor cambia con cada salto.", "<light_purple>End · Horda"]
+  end_esquirla:
+    material: POPPED_CHORUS_FRUIT
+    rarity: POCO_COMUN
+    name: "<green>Esquirla de Portal"
+    lore: ["<gray>Resuena junto a la piedra del End.", "<light_purple>End · Horda"]
+  end_yelmo:
+    material: DIAMOND_HELMET
+    rarity: EPICO
+    name: "<light_purple>Yelmo de la Ciudad"
+    lore: ["<gray>Cúpula contra proyectiles del vacío.", "<light_purple>End · Custodio de Púrpura"]
+    enchants: { projectile_protection: 4, unbreaking: 3, mending: 1 }
+  end_reserva:
+    material: EXPERIENCE_BOTTLE
+    rarity: RARO
+    name: "<aqua>Reserva del Umbral"
+    lore: ["<gray>Memorias de los exploradores perdidos.", "<light_purple>End · Jefes"]
+  end_medalla:
+    material: AMETHYST_SHARD
+    rarity: EPICO
+    name: "<light_purple>Insignia del Horizonte"
+    lore: ["<gray>Distinción al mayor daño infligido.", "<light_purple>End · Mayor daño"]
+    glow: true
+  end_pago:
+    material: ENDER_PEARL
+    rarity: RARO
+    name: "<aqua>Perla del Horizonte"
+    lore: ["<gray>Un camino entre dos islas.", "<light_purple>End · Mayor daño"]
+  end_centinela:
+    material: IRON_SWORD
+    rarity: RARO
+    name: "<aqua>Filo del Umbral"
+    lore: ["<gray>Custodia el borde de la isla.", "<light_purple>End · Centinela del Vacío"]
+    enchants: { sharpness: 4, unbreaking: 2 }
+  end_errante:
+    material: DIAMOND_BOOTS
+    rarity: RARO
+    name: "<aqua>Pasos del Errante"
+    lore: ["<gray>Para quien salta sin mirar atrás.", "<light_purple>End · Errante del Coro"]
+    enchants: { feather_falling: 4, unbreaking: 2 }
+  end_acaro:
+    material: IRON_PICKAXE
+    rarity: RARO
+    name: "<aqua>Pico de Fisura"
+    lore: ["<gray>Sigue la grieta hasta el fondo.", "<light_purple>End · Ácaro de Fisura"]
+    enchants: { efficiency: 4, fortune: 2 }
+  end_parasito:
+    material: IRON_CHESTPLATE
+    rarity: RARO
+    name: "<aqua>Caparazón de Obsidiana"
+    lore: ["<gray>La superficie devuelve cada golpe.", "<light_purple>End · Parásito de Obsidiana"]
+    enchants: { protection: 3, thorns: 2 }
+  end_custodio:
+    material: CROSSBOW
+    rarity: RARO
+    name: "<aqua>Ballesta de Púrpura"
+    lore: ["<gray>Tres rutas hacia el mismo blanco.", "<light_purple>End · Custodio de Púrpura"]
+    enchants: { multishot: 1, quick_charge: 2, unbreaking: 2 }
+  end_amuleto_matriarca:
+    material: FLINT
+    rarity: EPICO
+    name: "<light_purple>Núcleo de Fisura"
+    lore: ["<gray>Secundaria o 9 · Al matar, velocidad I 6 s", "<light_purple>End · Matriarca de Fisuras"]
+    charm: stride
+    glow: true
+  end_reliquia_matriarca:
+    material: NETHERITE_PICKAXE
+    rarity: LEGENDARIO
+    name: "<gold><bold>Taladro de la Colmena"
+    lore: ["<gray>Sigue el rastro de la matriarca.", "<light_purple>End · Matriarca de Fisuras"]
+    enchants: { efficiency: 5, fortune: 3, unbreaking: 3 }
+  end_mitico_matriarca:
+    material: NETHERITE_LEGGINGS
+    rarity: MITICO
+    name: "<dark_purple><bold>Zancada del Enjambre"
+    lore: ["<gray>El enjambre pasa sin hacer ruido.", "<light_purple>End · Mayor daño · Matriarca de Fisuras"]
+    enchants: { protection: 4, swift_sneak: 3, unbreaking: 3, mending: 1 }
+  end_amuleto_oraculo:
+    material: ECHO_SHARD
+    rarity: EPICO
+    name: "<light_purple>Ojo del Oráculo"
+    lore: ["<gray>Secundaria o 9 · −12% daño de la Luna", "<light_purple>End · Oráculo del Coro"]
+    charm: ward
+    glow: true
+  end_reliquia_oraculo:
+    material: CROSSBOW
+    rarity: LEGENDARIO
+    name: "<gold><bold>Voz del Coro"
+    lore: ["<gray>Una nota atraviesa toda la sala.", "<light_purple>End · Oráculo del Coro"]
+    enchants: { quick_charge: 3, piercing: 4, unbreaking: 3 }
+  end_mitico_oraculo:
+    material: BOW
+    rarity: MITICO
+    name: "<dark_purple><bold>Órbita Perfecta"
+    lore: ["<gray>El horizonte se curva a su paso.", "<light_purple>End · Mayor daño · Oráculo del Coro"]
+    enchants: { power: 5, punch: 2, unbreaking: 3, mending: 1 }
+  end_amuleto_regente:
+    material: PRISMARINE_CRYSTALS
+    rarity: EPICO
+    name: "<light_purple>Signo del Vacío"
+    lore: ["<gray>Secundaria o 9 · +10% daño a la horda", "<light_purple>End · Regente del Vacío"]
+    charm: fury
+    glow: true
+  end_reliquia_regente:
+    material: NETHERITE_BOOTS
+    rarity: LEGENDARIO
+    name: "<gold><bold>Ancla del Regente"
+    lore: ["<gray>Las islas no olvidan tu paso.", "<light_purple>End · Regente del Vacío"]
+    enchants: { protection: 4, feather_falling: 4, unbreaking: 3 }
+  end_mitico_regente:
+    material: NETHERITE_SWORD
+    rarity: MITICO
+    name: "<dark_purple><bold>Fin del Horizonte"
+    lore: ["<gray>Un corte donde termina el mundo.", "<light_purple>End · Mayor daño · Regente del Vacío"]
+    enchants: { sharpness: 5, sweeping_edge: 3, looting: 3, unbreaking: 3, mending: 1 }
+
+tables:
+  nether_mob_guardia:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+      - { item: nether_guardia, amount: "1" }
+  nether_mob_segador:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+      - { item: nether_segador, amount: "1" }
+  nether_mob_ascua:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+      - { item: nether_ascua, amount: "1" }
+  nether_mob_ballestero:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+      - { item: nether_ballestero, amount: "1" }
+  nether_mob_colmillo:
+    rolls: 1
+    rarity-weights: { COMUN: 78, POCO_COMUN: 20, RARO: 1.5, EPICO: 0.5 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+      - { item: nether_colmillo, amount: "1" }
+      - { item: nether_coraza, amount: "1" }
+  nether_mob_horda:
+    rolls: 1
+    rarity-weights: { COMUN: 80, POCO_COMUN: 20 }
+    entries:
+      - { item: nether_sal, amount: "1-2" }
+      - { item: nether_brasa, amount: "1" }
+  nether_jefe_duque_del_bastion:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: nether_amuleto_duque }
+    entries:
+      - { item: nether_reserva, amount: "2-4" }
+      - { item: nether_reliquia_duque, amount: "1" }
+  nether_top_duque_del_bastion:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: nether_medalla }
+    entries:
+      - { item: nether_pago, amount: "1-2" }
+      - { item: nether_mitico_duque, amount: "1" }
+  nether_jefe_sol_de_escoria:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: nether_amuleto_sol }
+    entries:
+      - { item: nether_reserva, amount: "2-4" }
+      - { item: nether_reliquia_sol, amount: "1" }
+  nether_top_sol_de_escoria:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: nether_medalla }
+    entries:
+      - { item: nether_pago, amount: "1-2" }
+      - { item: nether_mitico_sol, amount: "1" }
+  nether_jefe_sire_de_ceniza:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: nether_amuleto_soberano }
+    entries:
+      - { item: nether_reserva, amount: "2-4" }
+      - { item: nether_reliquia_soberano, amount: "1" }
+  nether_top_sire_de_ceniza:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: nether_medalla }
+    entries:
+      - { item: nether_pago, amount: "1-2" }
+      - { item: nether_mitico_soberano, amount: "1" }
+  end_mob_centinela:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+      - { item: end_centinela, amount: "1" }
+  end_mob_errante:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+      - { item: end_errante, amount: "1" }
+  end_mob_acaro:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+      - { item: end_acaro, amount: "1" }
+  end_mob_parasito:
+    rolls: 1
+    rarity-weights: { COMUN: 79, POCO_COMUN: 20, RARO: 1 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+      - { item: end_parasito, amount: "1" }
+  end_mob_custodio:
+    rolls: 1
+    rarity-weights: { COMUN: 78, POCO_COMUN: 20, RARO: 1.5, EPICO: 0.5 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+      - { item: end_custodio, amount: "1" }
+      - { item: end_yelmo, amount: "1" }
+  end_mob_horda:
+    rolls: 1
+    rarity-weights: { COMUN: 80, POCO_COMUN: 20 }
+    entries:
+      - { item: end_pulpa, amount: "1-2" }
+      - { item: end_esquirla, amount: "1" }
+  end_jefe_matriarca_de_fisuras:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: end_amuleto_matriarca }
+    entries:
+      - { item: end_reserva, amount: "2-4" }
+      - { item: end_reliquia_matriarca, amount: "1" }
+  end_top_matriarca_de_fisuras:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: end_medalla }
+    entries:
+      - { item: end_pago, amount: "1-2" }
+      - { item: end_mitico_matriarca, amount: "1" }
+  end_jefe_oraculo_del_coro:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: end_amuleto_oraculo }
+    entries:
+      - { item: end_reserva, amount: "2-4" }
+      - { item: end_reliquia_oraculo, amount: "1" }
+  end_top_oraculo_del_coro:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: end_medalla }
+    entries:
+      - { item: end_pago, amount: "1-2" }
+      - { item: end_mitico_oraculo, amount: "1" }
+  end_jefe_regente_del_vacio:
+    rolls: 1
+    rarity-weights: { RARO: 80, LEGENDARIO: 20 }
+    guaranteed:
+      - { item: end_amuleto_regente }
+    entries:
+      - { item: end_reserva, amount: "2-4" }
+      - { item: end_reliquia_regente, amount: "1" }
+  end_top_regente_del_vacio:
+    rolls: 1
+    rarity-weights: { RARO: 90, MITICO: 10 }
+    guaranteed:
+      - { item: end_medalla }
+    entries:
+      - { item: end_pago, amount: "1-2" }
+      - { item: end_mitico_regente, amount: "1" }

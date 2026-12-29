@@ -217,6 +217,8 @@ public final class EventManager {
         maxMult = c.getDouble("difficulty.max", 10);
         survivorTable = c.getString("loot.survivor-table", "survivors");
         defaultTable = c.getString("loot.default-table", "mob_horde");
+        if (plugin.rewards.tables.contains(defaultTable)) defaultTable = "mob_horde";
+        if (plugin.rewards.tables.contains(survivorTable)) survivorTable = "survivors";
         globalMode = c.getBoolean("event.global", true);
         keepVanilla = c.getBoolean("loot.keep-vanilla-drops", false);
 
@@ -245,7 +247,8 @@ public final class EventManager {
             mobs.add(new MobDef(type, Util.num(m, "weight", 1), Util.num(m, "health", 0),
                     Util.num(m, "damage-multiplier", 1), Util.num(m, "speed-multiplier", 1),
                     name == null ? null : Util.mini(name), parseEquipment(m.get("equipment")),
-                    Util.num(m, "equipment-chance", 1), Util.str(m, "loot-table", null)));
+                    Util.num(m, "equipment-chance", 1), plugin.rewards.mob(dimension, type.name(), name,
+                            Util.str(m, "loot-table", null))));
         }
     }
 

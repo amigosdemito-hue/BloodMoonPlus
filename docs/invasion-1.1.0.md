@@ -7,7 +7,7 @@ La actualización usa Java 25 y mantiene la API mínima declarada de Paper 26.2.
 | Comando | Función |
 |---|---|
 | `/luna tienda` | Muestra el saldo y pide confirmación antes de cobrar. Requiere una ranura libre. |
-| `/luna bestiario` | Describe las diez mutaciones. Pulsa un jefe para ver sus habilidades. |
+| `/luna bestiario` | Describe las diez mutaciones. Pulsa un jefe para ver sus habilidades y, en el Nether y el End, su botín. |
 | `/luna misiones` | Objetivo personal y objetivo compartido del mundo actual. |
 | `/luna stats` | Saldo, bajas, jefes y racha en ese mundo. |
 | `/luna top` | Diez mayores recuentos históricos de bajas desde esta actualización. |
@@ -72,6 +72,47 @@ Los perfiles se seleccionan según el entorno que informa Paper. Al arrancar por
 | 6 | Sol de Escoria · `sol_de_escoria` | Oráculo del Coro · `oraculo_del_coro` |
 | 12 | Soberano de Ceniza · `sire_de_ceniza` | Regente del Vacío · `regente_del_vacio` |
 
-El minuto indica desde cuándo puede salir cada jefe. Aparece en la siguiente oleada con un jugador elegible y espacio disponible. Si llegan varios jefes atrasados, se libera uno por oleada. Los seis usan las tablas de botín existentes y tienen una segunda fase. El bestiario muestra la dimensión y el identificador de cada jefe. Los perfiles dimensionales usan criaturas nativas de Paper incluso si la superficie usa MythicMobs. El modo de jefes NONE sigue desactivándolos.
+El minuto indica desde cuándo puede salir cada jefe. Aparece en la siguiente oleada con un jugador elegible y espacio disponible. Si llegan varios jefes atrasados, se libera uno por oleada. Los seis tienen botín propio y una segunda fase. El bestiario muestra la dimensión y el identificador de cada jefe. Los perfiles dimensionales usan criaturas nativas de Paper incluso si la superficie usa MythicMobs. El modo de jefes NONE sigue desactivándolos.
 
 Para probar, inicia `/luna start` con el modo global activo. Desde el Nether usa `/luna boss duque_del_bastion TuUsuario`. En el End prueba `/luna boss regente_del_vacio TuUsuario`. Comprueba que un jefe de otra dimensión sea rechazado. Los enemigos de la Luna no deben cruzar portales ni modificar el terreno protegido.
+
+## Botín dimensional
+
+Cada dimensión aporta 20 objetos. El [catálogo dimensional](../src/main/resources/dimensional-loot.yml) se instala por separado. Se mantienen los 104 objetos del catálogo base y las recompensas generales por supervivencia. El plugin reconoce los perfiles anteriores de `dimensions.yml` por tipo y nombre de variante o por ID de jefe, sin sobrescribirlos.
+
+### Hordas
+
+| Nether | Equipo raro | End | Equipo raro |
+|---|---|---|---|
+| Guardia del Bastión | Rompepuertas | Centinela del Vacío | Filo del Umbral |
+| Segador de Ceniza | Hoz de Ceniza | Errante del Coro | Pasos del Errante |
+| Ascua Errante | Arco de Pavesas | Ácaro de Fisura | Pico de Fisura |
+| Ballestero del Abismo | Descarga del Abismo | Parásito de Obsidiana | Caparazón de Obsidiana |
+| Colmillo de Basalto | Botas de Escoria | Custodio de Púrpura | Ballesta de Púrpura |
+
+La probabilidad base de equipo raro es del 1 %. En la última fila es del 1,5 %, con otro 0,5 % para la Coraza de Basalto o el Yelmo de la Ciudad, respectivamente. El resto de las tiradas entrega Sal de las Calderas o Brasa del Bastión en el Nether y Pulpa de Coro o Esquirla de Portal en el End.
+
+### Jefes
+
+| Jefe | Amuleto garantizado | Legendario del jefe | Mítico por mayor daño |
+|---|---|---|---|
+| Duque del Bastión | Sello del Duque | Hacha del Ducado | Mandato del Duque |
+| Sol de Escoria | Corazón de Escoria | Arco del Mediodía | Corona del Sol |
+| Soberano de Ceniza | Juramento de Ceniza | Espada del Ocaso | Veredicto de las Brasas |
+| Matriarca de Fisuras | Núcleo de Fisura | Taladro de la Colmena | Zancada del Enjambre |
+| Oráculo del Coro | Ojo del Oráculo | Voz del Coro | Órbita Perfecta |
+| Regente del Vacío | Signo del Vacío | Ancla del Regente | Fin del Horizonte |
+
+El jefe entrega **un amuleto** y una tirada adicional de equipo legendario (20 %) o reservas de su dimensión (80 %). El líder de daño, si sigue conectado, recibe la **Insignia del Crisol** en el Nether o la **Insignia del Horizonte** en el End. Su segunda tirada da equipo mítico (10 %) o Lingote del Ducado o Perla del Horizonte según el mundo (90 %). Un jugador puede ganar ambos premios. Los porcentajes son de base, antes de la dificultad y la protección contra mala suerte de cada tabla.
+
+Equipa un amuleto en la mano secundaria o en la ranura 9 de la barra rápida. Solo se activa durante la Luna de su dimensión. La mano secundaria tiene prioridad si ambos son válidos.
+
+- El Sello del Duque y el Ojo del Oráculo reducen un 12 % el daño de ataques de la horda y los jefes.
+- El Juramento de Ceniza y el Signo del Vacío aumentan un 10 % el daño de tus ataques contra ellos.
+- El Corazón de Escoria otorga resistencia al fuego durante 6 segundos al matar a uno de ellos. El Núcleo de Fisura otorga velocidad I durante el mismo tiempo.
+
+### Configuración y comprobaciones
+
+Edita `dimensional-loot.yml` y usa `/luna reload`. Cada tabla solo admite objetos de su dimensión y usa los prefijos `nether_` o `end_`. Las asignaciones de `dimensions.yml` distinguen entre `mob_`, `jefe_` y `top_` después del prefijo. Al añadir una variante personalizada indica su tabla para distinguirla de otras del mismo tipo.
+
+Con permisos de administración, prueba `/luna chances nether_mob_guardia`, `/luna chances end_jefe_regente_del_vacio` y `/luna chances end_top_regente_del_vacio`. Para verificar el reparto, usa dos jugadores y haz que el que dio el último golpe quede segundo en daño. Comprueba el amuleto y la insignia por separado.

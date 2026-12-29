@@ -4,7 +4,7 @@
 
 🌐 **Español** · [English](README.en.md)
 
-Todo lo que necesitas saber sobre los **10 jefes de superficie** y [6 jefes del Nether y el End](docs/invasion-1.1.0.md#nether-y-end) de la Luna de Sangre y el **sistema de drops** (104 objetos), más el catálogo completo y cómo se calculan las probabilidades.
+Todo lo que necesitas saber sobre los **10 jefes de superficie** y [6 jefes del Nether y el End](docs/invasion-1.1.0.md#nether-y-end) de la Luna de Sangre y el **sistema de drops** (144 objetos, con [40 exclusivos del Nether y el End](docs/invasion-1.1.0.md#botín-dimensional)), más el catálogo completo y cómo se calculan las probabilidades.
 
 ---
 
@@ -352,7 +352,7 @@ Cada tirada fallida de una rareza suma 1 punto **en esa tabla**; el peso se mult
 
 ---
 
-## 📦 Catálogo completo (104 objetos)
+## 📦 Catálogo base (104 objetos)
 
 **88 piezas de equipo** (14 clases × 6 rarezas) + **16 materiales apilables**.
 
@@ -471,7 +471,7 @@ y tu pity actual en esa tabla.
 ## 🔄 Actualizar de la 1.0.2 a la 1.0.3
 
 La 1.0.3 sustituye las habilidades propias por encantamientos de ExcellentEnchants, sube a 5 el
-tope vanilla en legendarios y míticos, y el catálogo pasa a **104 objetos**. El `items.yml` de tu
+tope vanilla en legendarios y míticos, y el catálogo base pasa a **104 objetos**. El `items.yml` de tu
 servidor **no se reemplaza solo**: el plugin solo lo escribe si no existe.
 
 > Desde la **1.0.9** las descripciones ya no hay que copiarlas a mano: al arrancar, el plugin
@@ -488,7 +488,7 @@ servidor **no se reemplaza solo**: el plugin solo lo escribe si no existe.
 1. Detén el servidor y guarda una copia de `plugins/BloodMoonPlus/items.yml`.
 2. Sustituye tu `items.yml` por el del `.jar` (o renómbralo y arranca una vez) y vuelve a aplicar
    tus personalizaciones.
-3. Arranca **con ExcellentEnchants y NightCore** y comprueba la consola: `Items cargados: 104` y
+3. Arranca **con ExcellentEnchants y NightCore** y comprueba la consola: `Items cargados: 144` y
    ningún aviso de encantamientos desconocidos o no aplicables.
 4. Ejecuta `/luna refresh all` (o deja que cada jugador reconecte o recoja sus objetos).
 

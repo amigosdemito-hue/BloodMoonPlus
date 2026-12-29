@@ -176,7 +176,8 @@ public final class BossManager {
                         s.getDouble("damage", 1), s.getDouble("speed", 1), s.getDouble("scale", 0),
                         s.getDouble("knockback-resistance", 0), color, overlay,
                         EventManager.parseEquipment(eqSec == null ? null : eqSec.getValues(false)),
-                        abilities, s.getString("loot-table"), s.getString("top-damage-table"),
+                        abilities, plugin.rewards.boss(dimension,id,false,s.getString("loot-table")),
+                        plugin.rewards.boss(dimension,id,true,s.getString("top-damage-table")),
                         s.getBoolean("announce", true), s.getInt("exp", 0),
                         s.getDouble("enrage-at", 0), s.getDouble("enrage-cooldown", 0.6),
                         s.getDouble("enrage-damage", 1.5), s.getBoolean("powered", false)));
@@ -833,7 +834,7 @@ public final class BossManager {
 
     public void addDamage(Entity boss, Player attacker, double amount) {
         Instance bi = alive.get(boss.getUniqueId());
-        if (bi != null) bi.damage.merge(attacker.getUniqueId(), amount, Double::sum);
+        if (bi != null && amount > 0 && Double.isFinite(amount)) bi.damage.merge(attacker.getUniqueId(), amount, Double::sum);
     }
 
     public void handleDeath(LivingEntity ent, EntityDeathEvent e) {
@@ -880,8 +881,9 @@ public final class BossManager {
             }
         }
         if (topPlayer != null && bi.def.topTable() != null) {
-            for (ItemStack it : plugin.loot().roll(bi.def.topTable(), topPlayer, bi.diff, false)) plugin.loot().giveOrDrop(topPlayer, it);
-            topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
+            var prize = plugin.loot().roll(bi.def.topTable(), topPlayer, bi.diff, false);
+            for (ItemStack it : prize) plugin.loot().giveOrDrop(topPlayer, it);
+            if (!prize.isEmpty()) topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
         }
         giveBossRewards(ent, bi, killer, topPlayer);
     }

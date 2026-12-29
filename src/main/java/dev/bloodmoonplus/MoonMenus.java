@@ -108,6 +108,8 @@ final class MoonMenus implements Listener {
                     p.closeInventory();
                     if (def != null) {
                         p.sendMessage(Util.mini(def.name()));
+                        plugin.loot().showRewards(p, "Botín del jefe", def.lootTable());
+                        plugin.loot().showRewards(p, "Mayor daño", def.topTable());
                         for (var a : def.abilities()) p.sendMessage(a.type() + " · " + a.cooldown() + " s");
                     }
                 } else {

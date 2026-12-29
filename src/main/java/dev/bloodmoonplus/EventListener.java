@@ -23,6 +23,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.List;
 
@@ -36,11 +38,45 @@ public final class EventListener implements Listener {
         return damager;
     }
 
+    private String itemId(ItemStack stack) {
+        if (stack == null || !stack.hasItemMeta()) return null;
+        String id = stack.getItemMeta().getPersistentDataContainer().get(Keys.ITEM_ID, PersistentDataType.STRING);
+        var def = plugin.items().get(id);
+        return def != null && def.material() == stack.getType() ? id : null;
+    }
+
+    private DimensionalLoot.Charm equipped(Player player, World world) {
+        if (player == null || !world.equals(player.getWorld()) || !plugin.events().isActive(world)) return null;
+        Dimension d = Dimension.of(world);
+        if (d == Dimension.SURFACE) return null;
+        var inv = player.getInventory();
+        return plugin.rewards.equipped(d, itemId(inv.getItemInOffHand()), itemId(inv.getItem(8)));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCharmKill(EntityDeathEvent e) {
+        LivingEntity mob = e.getEntity();
+        if (!EventManager.isTagged(mob)) return;
+        Player player = mob.getKiller();
+        if (player == null) return;
+        var charm = equipped(player, mob.getWorld());
+        if (charm == DimensionalLoot.Charm.EMBERS)
+            player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 120, 0));
+        if (charm == DimensionalLoot.Charm.STRIDE)
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 120, 0));
+    }
+
     /** Escala el daño de los mobs de la Luna de Sangre según dificultad y multiplicador propio. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobDamage(EntityDamageByEntityEvent e) {
         Entity src = source(e.getDamager());
+        if (src instanceof Player player && EventManager.isTagged(e.getEntity())
+                && equipped(player, e.getEntity().getWorld()) == DimensionalLoot.Charm.FURY) {
+            e.setDamage(e.getDamage() * 1.10);
+        }
         if (!(src instanceof LivingEntity le) || !EventManager.isTagged(le)) return;
+        if (e.getEntity() instanceof Player player && equipped(player, le.getWorld()) == DimensionalLoot.Charm.WARD)
+            e.setDamage(e.getDamage() * 0.88);
         Double scale = le.getPersistentDataContainer().get(Keys.SCALE, PersistentDataType.DOUBLE);
         if (scale != null && scale != 1.0) e.setDamage(e.getDamage() * scale);
     }
@@ -207,7 +243,10 @@ public final class EventListener implements Listener {
 
         if (killer == null && plugin.getConfig().getBoolean("loot.require-player-kill", true)) return;
         var pdc = ent.getPersistentDataContainer();
-        String table = pdc.get(Keys.TABLE, PersistentDataType.STRING);
+        // También cubre esbirros, transformaciones y criaturas anteriores a la actualización.
+        Dimension dimension = Dimension.of(ent.getWorld());
+        String table = plugin.rewards.mob(dimension, ent.getType().name(), null,
+                pdc.get(Keys.TABLE, PersistentDataType.STRING));
         if (table == null) table = plugin.events().defaultTable();
         double diff = pdc.getOrDefault(Keys.DIFF, PersistentDataType.DOUBLE, 1.0);
 

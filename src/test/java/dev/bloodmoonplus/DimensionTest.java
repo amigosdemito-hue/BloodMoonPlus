@@ -54,7 +54,7 @@ class DimensionTest {
 
     @Test void bossesAreLocalScheduledAndHaveLoot() throws Exception {
         var config = resource("dimensions");
-        var tables = resource("loot").getConfigurationSection("tables");
+        var tables = resource("dimensional-loot").getConfigurationSection("tables");
         Set<String> ids = new HashSet<>(resource("bosses").getConfigurationSection("bosses").getKeys(false));
         for (Dimension d : List.of(Dimension.NETHER,Dimension.END)) {
             var bosses = config.getConfigurationSection(d.key + ".bosses");

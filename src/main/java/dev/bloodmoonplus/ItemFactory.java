@@ -10,7 +10,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.io.File;
 import java.util.*;
 
 /** Definiciones de items (items.yml) y construcción de ItemStacks con encantamientos, rareza y dueño. */
@@ -32,12 +31,18 @@ public final class ItemFactory {
         this.legacyPassives = new NamespacedKey(plugin, "passives");
     }
 
-    void reload() {
+    void reload(YamlConfiguration y) {
         defs.clear();
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "items.yml"));
         showRarityLine = y.getBoolean("settings.show-rarity-line", true);
         migrateOnJoin = plugin.getConfig().getBoolean("items.migrate-on-join", true);
-        ConfigurationSection sec = y.getConfigurationSection("items");
+        readItems(y.getConfigurationSection("items"));
+        readItems(plugin.rewards.items);
+        warnUnknownEnchants();
+        warnUnsupportedEnchants();
+        plugin.getLogger().info("Items cargados: " + defs.size());
+    }
+
+    private void readItems(ConfigurationSection sec) {
         if (sec == null) return;
         for (String id : sec.getKeys(false)) {
             ConfigurationSection s = sec.getConfigurationSection(id);
@@ -61,9 +66,6 @@ public final class ItemFactory {
                     rarity, ench, s.getBoolean("unbreakable"),
                     s.getBoolean("glow"), s.getString("item-model")));
         }
-        warnUnknownEnchants();
-        warnUnsupportedEnchants();
-        plugin.getLogger().info("Items cargados: " + defs.size());
     }
 
     public ItemDef get(String id) { return id == null ? null : defs.get(id); }
