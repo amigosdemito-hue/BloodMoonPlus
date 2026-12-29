@@ -22,6 +22,7 @@ final class MoonMenus implements Listener {
         final Inventory inventory;
         final String menu;
         final int selected;
+        final Map<Integer,String> bosses = new HashMap<>();
         int price;
         boolean done;
         View(String menu, int selected, String title) {
@@ -66,13 +67,19 @@ final class MoonMenus implements Listener {
                 if (slot == 17) slot = 19;
                 inv.setItem(slot++, icon(Material.ZOMBIE_HEAD,"<red>"+k.title,k.detail));
             }
-            slot = 28;
+            slot = 27;
             for (String id : plugin.bosses().ids()) {
-                if (slot == 35) slot = 37;
-                if (slot >= 44) break;
+                if (slot >= 45) break;
                 var d = plugin.bosses().definition(id);
-                inv.setItem(slot++, icon(Material.WITHER_SKELETON_SKULL,d.name() == null ? id : d.name(),
-                        "Vida base · "+d.health(), "Botín · "+d.lootTable(), "Ver habilidades"));
+                var origin = plugin.bosses().origin(id);
+                Material iconType = switch (origin) {
+                    case NETHER -> Material.BLAZE_POWDER;
+                    case END -> Material.ENDER_PEARL;
+                    default -> Material.WITHER_SKELETON_SKULL;
+                };
+                v.bosses.put(slot, id);
+                inv.setItem(slot++, icon(iconType, d.name() == null ? id : d.name(),
+                        origin.title + " · " + id, "Vida base · "+d.health(), "Botín · "+d.lootTable(), "Ver habilidades"));
             }
         }
         inv.setItem(49, icon(Material.BARRIER,"<red>Cerrar"));
@@ -96,12 +103,10 @@ final class MoonMenus implements Listener {
             if (!p.isOnline() || p.getOpenInventory().getTopInventory().getHolder() != v) return;
             if (slot == 49 || !p.hasPermission("bloodmoon.use")) { p.closeInventory(); return; }
             if (v.menu.equals("bestiario")) {
-                if (slot >= 28) {
-                    int index = slot < 35 ? slot - 28 : slot - 37 + 7;
-                    var ids = new ArrayList<>(plugin.bosses().ids());
-                    if (index >= 0 && index < ids.size()) {
-                        var def = plugin.bosses().definition(ids.get(index));
-                        p.closeInventory();
+                if (v.bosses.containsKey(slot)) {
+                    var def = plugin.bosses().definition(v.bosses.get(slot));
+                    p.closeInventory();
+                    if (def != null) {
                         p.sendMessage(Util.mini(def.name()));
                         for (var a : def.abilities()) p.sendMessage(a.type() + " · " + a.cooldown() + " s");
                     }

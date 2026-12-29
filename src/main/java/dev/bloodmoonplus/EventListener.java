@@ -126,6 +126,17 @@ public final class EventListener implements Listener {
     }
 
     @EventHandler(ignoreCancelled = true)
+    public void onPortal(org.bukkit.event.entity.EntityPortalEvent e) {
+        if (EventManager.isTagged(e.getEntity())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onIgnite(org.bukkit.event.block.BlockIgniteEvent e) {
+        if (plugin.events().protectTerrain() && e.getIgnitingEntity() != null
+                && EventManager.isTagged(source(e.getIgnitingEntity()))) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
     public void onBlockChange(org.bukkit.event.entity.EntityChangeBlockEvent e) {
         if (plugin.events().protectTerrain() && EventManager.isTagged(e.getEntity())) e.setCancelled(true);
     }
@@ -273,6 +284,10 @@ public final class EventListener implements Listener {
      *  todos los jugadores online en cada tick de la barra). */
     @EventHandler
     public void onWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent e) {
+        World destination = e.getPlayer().getWorld();
+        Dimension dimension = Dimension.of(destination);
+        if (dimension != Dimension.SURFACE && plugin.events().isActive(destination))
+            e.getPlayer().sendActionBar(Util.mini("<red>Luna de Sangre · " + dimension.title));
         EventManager.Session s = plugin.events().session(e.getFrom());
         if (s != null) {
             e.getPlayer().hideBossBar(s.bar);

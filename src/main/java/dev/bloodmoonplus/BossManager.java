@@ -84,6 +84,10 @@ public final class BossManager {
     }
 
     private final BloodMoonPlus plugin;
+    private final Map<String, Dimension> origins = new HashMap<>();
+    boolean belongs(String id, World world) { return origins.get(id) == Dimension.of(world); }
+    Dimension origin(String id) { return origins.get(id); }
+
     private final Map<String, BossDef> defs = new LinkedHashMap<>();
     private final List<Spawn> spawns = new ArrayList<>();
     private final Map<UUID, Instance> alive = new HashMap<>();
@@ -106,11 +110,24 @@ public final class BossManager {
         spawns.clear();
         abilityWarnings.clear();
         YamlConfiguration y = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "bosses.yml"));
+        origins.clear();
+        readProfile(y, Dimension.SURFACE);
+        for (Dimension d : Dimension.values()) {
+            if (d != Dimension.SURFACE && plugin.profile(d) != null) readProfile(plugin.profile(d), d);
+        }
+        plugin.getLogger().info("Jefes cargados: " + defs.size());
+    }
+
+    private void readProfile(ConfigurationSection y, Dimension dimension) {
         ConfigurationSection bs = y.getConfigurationSection("bosses");
         if (bs != null) {
             for (String id : bs.getKeys(false)) {
                 ConfigurationSection s = bs.getConfigurationSection(id);
                 if (s == null) continue;
+                if (defs.containsKey(id)) {
+                    plugin.getLogger().warning("ID de jefe duplicado: " + id);
+                    continue;
+                }
                 // Cada campo se valida por separado: un color o un overlay mal escrito NO debe
                 // borrar el jefe entero (antes un 'bar-color: BLACK' inexistente en Adventure
                 // hacía que el jefe desapareciera con solo un warning críptico).
@@ -149,6 +166,11 @@ public final class BossManager {
                         plugin.getLogger().warning("bosses.yml: habilidad inválida '" + a + "' en " + id);
                     }
                 }
+                if (!dimension.accepts(type)) {
+                    plugin.getLogger().warning("Tipo incompatible en " + dimension.title + ": " + id);
+                    continue;
+                }
+                origins.put(id, dimension);
                 ConfigurationSection eqSec = s.getConfigurationSection("equipment");
                 defs.put(id, new BossDef(id, s.getString("name", id), type, s.getDouble("health", 200),
                         s.getDouble("damage", 1), s.getDouble("speed", 1), s.getDouble("scale", 0),
@@ -161,12 +183,12 @@ public final class BossManager {
             }
         }
         for (Map<?, ?> m : y.getMapList("spawns")) {
+            if (origins.get(Util.str(m,"boss","")) != dimension) continue;
             Object sc = m.get("scale-count");
             spawns.add(new Spawn(Util.str(m, "boss", ""), (int) Util.num(m, "delay-seconds", 60),
                     Util.num(m, "chance", 1), Util.num(m, "min-difficulty", 1), (int) Util.num(m, "count", 1),
                     sc != null && Boolean.parseBoolean(sc.toString())));
         }
-        plugin.getLogger().info("Jefes cargados: " + defs.size());
     }
 
     BossDef definition(String id) { return defs.get(id); }
@@ -179,7 +201,7 @@ public final class BossManager {
     void plan(EventManager.Session s, boolean resumed) {
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         for (Spawn sp : spawns) {
-            if (!defs.containsKey(sp.boss()) || s.difficulty < sp.minDifficulty()) continue;
+            if (!belongs(sp.boss(), s.world) || s.difficulty < sp.minDifficulty()) continue;
             if (rnd.nextDouble() > sp.chance()) continue;
             int n = sp.count();
             if (sp.scaleCount()) n = Math.max(1, (int) Math.round(n * Math.sqrt(s.difficulty)));
@@ -209,8 +231,11 @@ public final class BossManager {
         if (d == null) return false;
         List<Player> candidates = new ArrayList<>();
         for (Player p : s.world.getPlayers()) if (plugin.events().eligible(p, s)) candidates.add(p);
-        if (candidates.isEmpty()) return false;
-        return spawn(s, d, candidates.get(ThreadLocalRandom.current().nextInt(candidates.size())));
+        Collections.shuffle(candidates);
+        for (Player p : candidates) {
+            if (plugin.events().nearPlayer(p, d.type()) != null) return spawn(s, d, p);
+        }
+        return false;
     }
 
     /** /luna boss <id> <jugador>: invoca el jefe junto a ESE jugador concreto. */
@@ -242,17 +267,18 @@ public final class BossManager {
 
     /** Cuerpo de la invocación. 'target' puede ser null (jefe en el spawn del mundo). */
     private boolean spawn(World world, double difficulty, BossDef d, Player target) {
+        if (!belongs(d.id(), world)) return false;
         dev.bloodmoonplus.config.WorldConfig wc = plugin.worldConfigs().get(world.getName());
         dev.bloodmoonplus.config.WorldConfig.BossConfig bossCfg = wc.boss();
         Location loc = target == null ? plugin.events().findSpawn(world.getSpawnLocation(), 3, 4)
-                : plugin.events().nearPlayer(target);
-        if (loc == null) return false;
+                : plugin.events().nearPlayer(target, d.type());
+        if (loc == null || !EventManager.fits(loc, d.type())) return false;
 
         LivingEntity le = null;
         // El jefe de Mythic no pasa por EventManager.spawn, así que su hueco hay que sumarlo aquí.
         boolean mythicSpawned = false;
 
-        boolean mythicWanted = "MYTHICMOBS".equals(bossCfg.mode()) && bossCfg.mythicEnabled();
+        boolean mythicWanted = Dimension.of(world) == Dimension.SURFACE && "MYTHICMOBS".equals(bossCfg.mode()) && bossCfg.mythicEnabled();
         // El mundo pide Mythic pero el plugin no está (o es incompatible): antes se caía
         // silenciosamente al jefe vanilla sin explicar por qué.
         if (mythicWanted && !plugin.mythic().isAvailable()) {
@@ -522,8 +548,8 @@ public final class BossManager {
                 int n = Math.max(1, (int) Math.round(count * plugin.scaled(bi.diff, "horde-size")));
                 for (int i = 0; i < n; i++) {
                     Player victim = near.get(rnd.nextInt(near.size()));
-                    Location loc = plugin.events().nearPlayer(victim);
-                    if (loc != null && EventManager.fits(loc, type)) plugin.events().spawnMinion(loc, type, bi.diff, victim);
+                    Location loc = plugin.events().nearPlayer(victim, type);
+                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, 1.5f, 0.8f);
                 if (plugin.events().particles()) w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);

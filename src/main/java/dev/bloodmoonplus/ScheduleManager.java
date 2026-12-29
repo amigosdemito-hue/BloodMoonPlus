@@ -277,15 +277,18 @@ public final class ScheduleManager {
      *  Con nadie online TODOS los mundos quedan vacíos y el evento no se dispara. */
     private List<World> startable(List<World> worlds) {
         List<World> out = new ArrayList<>();
-        for (World w : worlds) {
-            if (plugin.events().isActive(w)) continue;
-            if (skipEmpty && w.getPlayers().isEmpty()) {
-                plugin.getLogger().info("Evento omitido en '" + w.getName() + "': no hay jugadores.");
-                continue;
-            }
-            out.add(w);
-        }
+        for (World w : worlds) if (!plugin.events().isActive(w)) out.add(w);
+        boolean populated = out.stream().anyMatch(w -> !w.getPlayers().isEmpty());
+        out.removeIf(w -> !includeWorld(skipEmpty, plugin.events().isGlobalMode(), populated,
+                !w.getPlayers().isEmpty(), Dimension.of(w)));
         return out;
+    }
+
+    // Con jugadores en el grupo, las dimensiones reciben la misma ventana aunque el portal
+    // esté vacío. Con el servidor vacío se respeta skip-if-no-players.
+    static boolean includeWorld(boolean skipEmpty, boolean global, boolean populated,
+                                boolean occupied, Dimension dimension) {
+        return !skipEmpty || occupied || (global && populated && dimension != Dimension.SURFACE);
     }
 
     /** Próximo evento para el aviso de Discord: el texto formateado y su hora exacta, que el

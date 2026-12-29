@@ -66,7 +66,10 @@ final class Mutations implements Listener {
 
     private void mark(LivingEntity m, Kind k, String prefix) {
         m.addScoreboardTag(PREFIX + k.name());
-        m.customName(Util.mini("<red>" + prefix + k.title));
+        var label = Util.mini("<red>" + prefix + k.title);
+        if (Dimension.of(m.getWorld()) != Dimension.SURFACE && m.customName() != null)
+            label = m.customName().append(Util.mini(" <gray>· ")).append(label);
+        m.customName(label);
         m.setCustomNameVisible(true);
     }
 
@@ -157,7 +160,14 @@ final class Mutations implements Listener {
                 if (!here.getBlock().getRelative(0,height,0).isPassable()) { enclosed = true; break; }
         }
         if (!flying && !tower && !enclosed) return false;
-        EntityType type = flying || tower ? EntityType.PHANTOM : EntityType.VEX;
+        Dimension dimension = Dimension.of(s.world);
+        if (dimension == Dimension.END) {
+            // El End no tiene un volador pequeño nativo. El cazador dispara desde suelo firme.
+            Location site = plugin.events().nearPlayer(p, EntityType.SHULKER);
+            return site != null && hunter(s, p, site, EntityType.SHULKER, "Vigía del End · ");
+        }
+        EntityType type = dimension == Dimension.NETHER ? EntityType.BLAZE
+                : flying || tower ? EntityType.PHANTOM : EntityType.VEX;
         for (int i = 0; i < (enclosed ? 24 : 12); i++) {
             double angle = i * Math.PI / 6;
             double radius = i < 12 ? 3 : 1.6;
@@ -166,15 +176,20 @@ final class Mutations implements Listener {
             // Un perseguidor aéreo tampoco se crea sobre una superficie de agua.
             if (site.clone().subtract(0, 1, 0).getBlock().isLiquid()) continue;
             if (here.getWorld().getHighestBlockAt(site).isLiquid()) continue;
-            LivingEntity mob = plugin.events().spawnMinion(site, type, s.difficulty, p);
-            if (mob == null) return false;
-            mob.setPersistent(false);
-            mark(mob, Kind.HUNTER, flying || tower ? "Aéreo · " : "Espectro · ");
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (mob.isValid()) { plugin.events().onHordeMobKilled(mob); mob.remove(); }
-            }, 400);
-            return true;
+            return hunter(s, p, site, type, dimension == Dimension.NETHER ? "Ascua · "
+                    : flying || tower ? "Aéreo · " : "Espectro · ");
         }
         return false;
+    }
+
+    private boolean hunter(EventManager.Session s, Player p, Location site, EntityType type, String label) {
+        LivingEntity mob = plugin.events().spawnMinion(site, type, s.difficulty, p);
+        if (mob == null) return false;
+        mob.setPersistent(false);
+        mark(mob, Kind.HUNTER, label);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (mob.isValid()) { plugin.events().onHordeMobKilled(mob); mob.remove(); }
+        }, 400);
+        return true;
     }
 }

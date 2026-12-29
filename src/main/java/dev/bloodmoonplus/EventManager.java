@@ -133,7 +133,8 @@ public final class EventManager {
     /** Una sesión por mundo (clave = nombre del mundo), todas las de un mismo evento
      *  arrancan y terminan juntas: es lo que hace que el evento sea GLOBAL. */
     private final Map<String, Session> sessions = new LinkedHashMap<>();
-    private final List<MobDef> mobs = new ArrayList<>();
+    private final Map<Dimension,List<MobDef>> rosters = new EnumMap<>(Dimension.class);
+    private List<MobDef> roster(World world) { return rosters.get(Dimension.of(world)); }
     /** Mobs de la horda vivos POR JUGADOR (clave = UUID del dueño), esbirros incluidos y jefes
      *  excluidos (tienen cupo propio). Es el cupo
      *  real del evento: lo ajustan spawn/onHordeMobKilled y lo reconstruye countHordeAlive desde
@@ -218,13 +219,25 @@ public final class EventManager {
         globalMode = c.getBoolean("event.global", true);
         keepVanilla = c.getBoolean("loot.keep-vanilla-drops", false);
 
-        mobs.clear();
-        for (Map<?, ?> m : c.getMapList("horde.mobs")) {
+        for (Dimension d : Dimension.values()) {
+            var section = d == Dimension.SURFACE ? c.getConfigurationSection("horde") : plugin.profile(d);
+            List<MobDef> list = new ArrayList<>();
+            if (section != null) readMobs(section, d, list);
+            rosters.put(d, List.copyOf(list));
+        }
+    }
+
+    private void readMobs(ConfigurationSection section, Dimension dimension, List<MobDef> mobs) {
+        for (Map<?, ?> m : section.getMapList("mobs")) {
             EntityType type;
             try {
                 type = EntityType.valueOf(Util.str(m, "type", "ZOMBIE").toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException ex) {
                 plugin.getLogger().warning("horde.mobs: tipo inválido " + m.get("type"));
+                continue;
+            }
+            if (!dimension.accepts(type)) {
+                plugin.getLogger().warning("dimensions.yml: se omite " + type + " en " + dimension.title);
                 continue;
             }
             String name = Util.str(m, "name", null);
@@ -362,7 +375,7 @@ public final class EventManager {
         plugin.data().saveActive(w.getName(), startMs, endMs, diff);
 
         if (lockNight) setWorldTime(w, nightTime);
-        if (clearWeather) { w.setStorm(false); w.setThundering(false); }
+        if (clearWeather && Dimension.of(w) == Dimension.SURFACE) { w.setStorm(false); w.setThundering(false); }
 
         // En Pacífico no se pueden spawnear monstruos: se sube la dificultad durante el evento
         if (forceDifficulty && w.getDifficulty() == Difficulty.PEACEFUL) {
@@ -380,7 +393,7 @@ public final class EventManager {
             plugin.getLogger().info("Luna de Sangre iniciada en '" + w.getName() + "' (x" + d + ", " + minutes + " min).");
             // Trueno ambiental (sin lluvia): clear-weather manda, así que con el cielo limpio
             // configurado no se fuerza la tormenta.
-            if (!clearWeather) w.setThundering(true);
+            if (!clearWeather && Dimension.of(w) == Dimension.SURFACE) w.setThundering(true);
             Component title = plugin.messages().get("event.title", "difficulty", d);
             Component sub = plugin.messages().get("event.subtitle", "difficulty", d);
             for (Player p : w.getPlayers()) {
@@ -475,7 +488,7 @@ public final class EventManager {
         s.dueBosses.clear();
         if (lockNight) setWorldTime(s.world, endTime);
         restoreDifficulty(s.world, s);
-        if (clearWeather && s.stormUntilMs > 0) {
+        if (clearWeather && Dimension.of(s.world) == Dimension.SURFACE && s.stormUntilMs > 0) {
             s.world.setThundering(false);
             s.world.setStorm(false);
         }
@@ -795,13 +808,13 @@ public final class EventManager {
         // tiempo se mantiene el cielo despejado (clear-weather).
         // Solo se despeja el cielo si la config lo pide: con clear-weather: false el clima
         // natural del mundo sigue su curso y no se le corta la tormenta al jugador.
-        if (clearWeather && now > global.stormUntilMs) {
+        if (clearWeather && Dimension.of(w) == Dimension.SURFACE && now > global.stormUntilMs) {
             if (w.hasStorm()) w.setStorm(false);
             if (w.isThundering()) w.setThundering(false);
         }
         // clear-weather: el cielo se queda limpio. Antes se forzaba la tormenta cada tick y la
         // opción no hacía nada (el jugador veía lluvia y rayos toda la noche).
-        if (!clearWeather && !w.isThundering()) w.setThundering(true);
+        if (!clearWeather && Dimension.of(w) == Dimension.SURFACE && !w.isThundering()) w.setThundering(true);
         if (now - global.lastAmbientThunderMs > 40_000L + ThreadLocalRandom.current().nextInt(30_000)) {
             global.lastAmbientThunderMs = now;
             if (!players.isEmpty()) {
@@ -856,7 +869,7 @@ public final class EventManager {
         // llama desde spawnWave(), así que con horde.enabled: false (o sin mobs en
         // horde.mobs) los jefes programados en bosses.yml > spawns NUNCA aparecían. Con la
         // horda apagada se invocan en cuanto vence su horario.
-        if ((!hordeEnabled || mobs.isEmpty()) && hasEligiblePlayers(global)) spawnQueuedBosses(global);
+        if ((!hordeEnabled || roster(w).isEmpty()) && hasEligiblePlayers(global)) spawnQueuedBosses(global);
         tickSpecialEvent(global, now);
     }
 
@@ -893,8 +906,10 @@ public final class EventManager {
             }
             case 1 -> { // Tormenta breve: 60 s (el tick la apaga cuando expira)
                 s.stormUntilMs = System.currentTimeMillis() + 60_000L;
-                w.setStorm(true);
-                w.setThundering(true);
+                if (Dimension.of(w) == Dimension.SURFACE) {
+                    w.setStorm(true);
+                    w.setThundering(true);
+                }
                 if (sp) plugin.messages().world(w, "special.storm");
             }
             case 2 -> { // Niebla densa
@@ -997,7 +1012,14 @@ public final class EventManager {
         if (s.dueBosses.isEmpty()) return;
         List<String> queue = new ArrayList<>(s.dueBosses);
         s.dueBosses.clear();
-        for (String id : queue) if (!plugin.bosses().spawn(s, id)) s.dueBosses.add(id);
+        // Un portal abierto tarde no debe soltar tres jefes a la vez.
+        boolean spawned = false;
+        for (String id : queue) {
+            if (!plugin.bosses().belongs(id, s.world)) continue;
+            if (spawned && Dimension.of(s.world) != Dimension.SURFACE) { s.dueBosses.add(id); continue; }
+            if (plugin.bosses().spawn(s, id)) spawned = true;
+            else s.dueBosses.add(id);
+        }
     }
 
     private final Deque<Batch> queue = new ArrayDeque<>();
@@ -1040,7 +1062,7 @@ public final class EventManager {
     public int spawnWave(Session s, Player only) { return enqueue(s, only, false); }
 
     private int enqueue(Session s, Player only, boolean automatic) {
-        if (!hordeEnabled || mobs.isEmpty()) return 0;
+        if (!hordeEnabled || roster(s.world).isEmpty()) return 0;
         List<Player> targets = new ArrayList<>();
         if (only != null) {
             if (!only.isOnline() || only.isDead() || !only.getWorld().equals(s.world)) return 0;
@@ -1114,6 +1136,9 @@ public final class EventManager {
             made++;
             limit--;
         }
+        List<MobDef> mobs = roster(s.world);
+        if (mobs.isEmpty()) { b.remaining = 0; return made; }
+        Dimension dimension = Dimension.of(s.world);
         int checks = 0;
         while (limit > 0 && b.remaining > 0 && !b.sites.isEmpty() && room(p) && checks++ < 32) {
             Location loc = location(s.world, b.sites.removeFirst());
@@ -1122,7 +1147,7 @@ public final class EventManager {
             if (dx*dx + dz*dz < minimum*minimum || loc.distanceSquared(here) > maxDist * maxDist || !drySite(s.world, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ())) continue;
             MobDef d = Util.pick(mobs, MobDef::weight);
             if (d == null) break;
-            if (b.phase == 20) for (MobDef def : mobs) if (def.type() == EntityType.SKELETON) { d = def; break; }
+            if (b.phase == 20) for (MobDef def : mobs) if (def.type() == dimension.assault) { d = def; break; }
             if (!fits(loc, d.type())) continue;
             limit--;
             LivingEntity mob = spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(),
@@ -1134,7 +1159,11 @@ public final class EventManager {
             if (!b.started) {
                 b.started = true;
                 if (particles()) p.spawnParticle(Particle.DUST, loc, 8, .3, .4, .3, .05,
-                        new Particle.DustOptions(org.bukkit.Color.RED, 1.2f));
+                        new Particle.DustOptions(switch (dimension) {
+                            case NETHER -> org.bukkit.Color.ORANGE;
+                            case END -> org.bukkit.Color.PURPLE;
+                            case SURFACE -> org.bukkit.Color.RED;
+                        }, 1.2f));
                 long now = System.currentTimeMillis();
                 if (now - s.lastHordeAnnounceMs >= 30000) {
                     s.lastHordeAnnounceMs = now;
@@ -1152,7 +1181,7 @@ public final class EventManager {
     }
 
     static boolean fits(Location loc, EntityType type) {
-        int radius = type == EntityType.SPIDER ? 1 : 0;
+        int radius = type == EntityType.SPIDER || type == EntityType.HOGLIN ? 1 : 0;
         int height = type == EntityType.WITHER_SKELETON || type == EntityType.ENDERMAN ? 3 : 2;
         World w = loc.getWorld();
         if (loc.getBlockY() <= w.getMinHeight() || loc.getBlockY() + height > w.getMaxHeight()) return false;
@@ -1162,7 +1191,7 @@ public final class EventManager {
             for (int dy = 0; dy < height; dy++)
                 if (!clear(w.getBlockAt(bx, loc.getBlockY() + dy, bz))) return false;
         }
-        double width = radius == 1 ? .71 : .42;
+        double width = radius == 1 ? .71 : type == EntityType.SHULKER ? .5 : .42;
         return w.getNearbyEntities(loc.clone().add(0, height * .5, 0), width, height * .49, width,
                 e -> e instanceof LivingEntity && !e.isDead()).isEmpty();
     }
@@ -1203,11 +1232,13 @@ public final class EventManager {
         return new Location(world, site.x() + .5, site.y(), site.z() + .5);
     }
 
-    Location nearPlayer(Player target) {
+    Location nearPlayer(Player target) { return nearPlayer(target, EntityType.ZOMBIE); }
+
+    Location nearPlayer(Player target, EntityType type) {
         List<CloseHorde.Spot> sites = nearbySites(target.getLocation(), wet(target));
         for (var site : sites) {
             Location loc = location(target.getWorld(), site);
-            if (fits(loc, EntityType.ZOMBIE)) return loc;
+            if (fits(loc, type)) return loc;
         }
         return null;
     }
@@ -1236,7 +1267,8 @@ public final class EventManager {
         // Los esbirros también ocupan el techo del jugador: sin esto un jefe con SUMMON podía
         // añadir cientos de mobs por encima de los 40 aunque la horda ya estuviera a tope.
         if (target != null && aliveByPlayer.getOrDefault(target.getUniqueId(), 0) >= maxPerPlayer) return null;
-        for (MobDef d : mobs) {
+        if (!Dimension.of(loc.getWorld()).accepts(type)) return null;
+        for (MobDef d : roster(loc.getWorld())) {
             if (d.type() == type) {
                 return spawn(loc, type, d.health(), d.damage(), d.speed(), d.display(), d.equipment(), d.equipChance(), diff, d.table(), target);
             }
@@ -1330,6 +1362,8 @@ public final class EventManager {
                 }
             }
         }
+        if (le instanceof org.bukkit.entity.Shulker shulker && Dimension.of(loc.getWorld()) == Dimension.END)
+            shulker.setColor(boss ? org.bukkit.DyeColor.BLACK : org.bukkit.DyeColor.PURPLE);
         if (target != null && le instanceof Mob m) m.setTarget(target);
         return le;
     }

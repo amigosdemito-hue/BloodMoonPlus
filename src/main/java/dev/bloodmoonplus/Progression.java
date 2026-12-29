@@ -96,15 +96,21 @@ final class Progression implements Listener {
             case 6,7,8,9 -> "Mutaciones";
             case 10 -> "Minijefes";
             case 15 -> "Oscuridad";
-            case 20 -> "Ejército de esqueletos";
+            case 20 -> switch (Dimension.of(s.world)) {
+                case SURFACE -> "Ejército de esqueletos";
+                case NETHER -> "Lluvia de ascuas";
+                case END -> "Enjambre del vacío";
+            };
             case 25 -> "Tormenta carmesí";
             case 30 -> "Capitanes";
             default -> "";
         };
         if (phase == 25) {
             s.stormUntilMs = System.currentTimeMillis() + 30000L;
-            s.world.setStorm(true);
-            s.world.setThundering(true);
+            if (Dimension.of(s.world) == Dimension.SURFACE) {
+                s.world.setStorm(true);
+                s.world.setThundering(true);
+            }
         }
         for (Player p : targets) {
             if (!title.isEmpty()) p.sendActionBar(Util.mini("<red>Oleada " + s.waveCount + " · " + title));

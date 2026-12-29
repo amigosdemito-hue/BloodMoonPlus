@@ -15,6 +15,10 @@ import java.io.File;
 
 public final class BloodMoonPlus extends JavaPlugin {
     private Messages messages;
+    private org.bukkit.configuration.file.YamlConfiguration dimensions;
+    org.bukkit.configuration.ConfigurationSection profile(Dimension d) {
+        return dimensions.getConfigurationSection(d.key);
+    }
     Progression progress;
     Mutations mutations;
     private LocaleManager locales;
@@ -35,7 +39,7 @@ public final class BloodMoonPlus extends JavaPlugin {
     public void onEnable() {
         Keys.init(this);
         saveDefaultConfig();
-        for (String f : new String[]{"items.yml", "loot.yml", "bosses.yml"}) {
+        for (String f : new String[]{"items.yml", "loot.yml", "bosses.yml", "dimensions.yml"}) {
             if (!new File(getDataFolder(), f).exists()) saveResource(f, false);
         }
         // Copia de seguridad de las configs de contenido antes de que la puesta al día de
@@ -135,6 +139,12 @@ public final class BloodMoonPlus extends JavaPlugin {
         // las rarezas ya cargadas para no avisar en falso en el primer arranque.
         loot.reload();
         items.reload();
+        dimensions = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+                new File(getDataFolder(), "dimensions.yml"));
+        for (Dimension d : Dimension.values()) {
+            if (d != Dimension.SURFACE && profile(d) == null)
+                getLogger().warning("dimensions.yml: falta " + d.key + ". Se omiten sus hordas y jefes.");
+        }
         bosses.reload();
         events.reload();
         schedule.reload();
