@@ -243,9 +243,9 @@ public final class BossManager {
     private boolean spawn(World world, double difficulty, BossDef d, Player target) {
         dev.bloodmoonplus.config.WorldConfig wc = plugin.worldConfigs().get(world.getName());
         dev.bloodmoonplus.config.WorldConfig.BossConfig bossCfg = wc.boss();
-        Location base = target != null ? target.getLocation() : world.getSpawnLocation();
-        Location loc = plugin.events().findSpawn(base, 10, 18);
-        if (loc == null) loc = base;
+        Location loc = target == null ? plugin.events().findSpawn(world.getSpawnLocation(), 3, 4)
+                : plugin.events().nearPlayer(target);
+        if (loc == null) return false;
 
         LivingEntity le = null;
         // El jefe de Mythic no pasa por EventManager.spawn, así que su hueco hay que sumarlo aquí.
@@ -519,8 +519,9 @@ public final class BossManager {
                 } catch (IllegalArgumentException e) { return false; }
                 int n = Math.max(1, (int) Math.round(count * plugin.scaled(bi.diff, "horde-size")));
                 for (int i = 0; i < n; i++) {
-                    Location loc = plugin.events().findSpawn(boss.getLocation(), 2, 6);
-                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, near.get(rnd.nextInt(near.size())));
+                    Player victim = near.get(rnd.nextInt(near.size()));
+                    Location loc = plugin.events().nearPlayer(victim);
+                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, 1.5f, 0.8f);
                 w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
@@ -747,11 +748,11 @@ public final class BossManager {
                 count = Math.min(count, room);
                 int spawned = 0;
                 for (int i = 0; i < count; i++) {
-                    Location loc = plugin.events().findSpawn(boss.getLocation(), 2, 5);
+                    Location loc = plugin.events().nearPlayer(near.get(rnd.nextInt(near.size())));
                     if (loc == null) continue;
                     if (spawnMini(loc, fuse, power)) spawned++;
                 }
-                if (spawned == 0) return false;
+                if (spawned == 0) return true; // Sin suelo seco: respetar la recarga.
                 w.playSound(boss.getLocation(), Sound.ENTITY_CREEPER_PRIMED, 1.5f, 0.7f);
                 w.spawnParticle(Particle.SMOKE, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
                 return true;

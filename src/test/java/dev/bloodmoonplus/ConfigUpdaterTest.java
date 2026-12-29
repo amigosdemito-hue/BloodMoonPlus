@@ -121,7 +121,7 @@ class ConfigUpdaterTest {
         assertEquals(first.text(), again.text());
     }
 
-    /** Un servidor que aún tiene la horda vieja de 7 recibe la de 10, sin tocar un ajuste hecho
+    /** Un servidor que aún tiene la horda vieja de 7 recibe la de 16, sin tocar un ajuste hecho
      *  a mano ni el comentario de la línea. */
     @Test
     void promotesOldHordeSizeOnlyWhenUntouched() {
@@ -134,11 +134,11 @@ class ConfigUpdaterTest {
                 "  max-alive-per-player: 40",
                 "");
         String bundled = String.join("\n",
-                "config-version: 4",
+                "config-version: 5",
                 "",
                 "horde:",
-                "  base-size: 10",
-                "  wave-max-size: 10",
+                "  base-size: 16",
+                "  wave-max-size: 16",
                 "  max-alive-per-player: 40",
                 "");
 
@@ -146,8 +146,8 @@ class ConfigUpdaterTest {
         assertNotNull(r.text(), "la subida tiene que validar");
         assertEquals(java.util.List.of("horde.base-size", "horde.wave-max-size"), r.promoted());
         YamlConfiguration y = load(r.text());
-        assertEquals(10, y.getInt("horde.base-size"));
-        assertEquals(10, y.getInt("horde.wave-max-size"));
+        assertEquals(16, y.getInt("horde.base-size"));
+        assertEquals(16, y.getInt("horde.wave-max-size"));
         assertEquals(40, y.getInt("horde.max-alive-per-player"));
         assertTrue(r.text().contains("# mobs por horda"), "el comentario del admin se queda");
 
@@ -155,6 +155,21 @@ class ConfigUpdaterTest {
         ConfigUpdater.Result custom = ConfigUpdater.merge(old.replace("base-size: 7", "base-size: 12"), bundled);
         assertEquals(12, load(custom.text()).getInt("horde.base-size"));
         assertEquals(java.util.List.of("horde.wave-max-size"), custom.promoted());
+    }
+
+    @Test
+    void upgradesV4HordeAndKeepsCustomSettings() {
+        String old = "config-version: 4\nhorde:\n  interval-seconds: 30\n  base-size: 10\n  wave-max-size: 10\n  spawn-distance: { min: 14, max: 28 }\n";
+        String defaults = old.replace("version: 4", "version: 5").replace("30", "18")
+                .replace("10", "16").replace("14", "3").replace("28", "4");
+        var result = ConfigUpdater.merge(old, defaults);
+        var y = load(result.text());
+        assertEquals(18, y.getInt("horde.interval-seconds"));
+        assertEquals(16, y.getInt("horde.base-size"));
+        assertEquals(16, y.getInt("horde.wave-max-size"));
+        assertEquals(4, y.getInt("horde.spawn-distance.max"));
+        assertEquals(27, load(ConfigUpdater.merge(old.replace("30", "27"), defaults).text())
+                .getInt("horde.interval-seconds"));
     }
 
     @Test

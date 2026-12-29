@@ -36,16 +36,17 @@ final class ConfigUpdater {
 
     /** Versión del juego de claves de config.yml que trae esta build. Súbela cuando añadas
      *  claves nuevas al config.yml del JAR. */
-    static final int CONFIG_CONTENT_VERSION = 4;
+    static final int CONFIG_CONTENT_VERSION = 5;
 
     /** Valores por defecto que esta build sube cuando el servidor aún tiene el anterior EXACTO
      *  (clave → {valor viejo, valor nuevo}). Si el admin ya lo cambió, no se toca: así un servidor
-     *  con la horda de 7 pasa a la de 10 sin editar el archivo a mano. */
+     *  con la horda de 7 o 10 pasa a la de 16 sin editar el archivo a mano. */
     private static final Map<String, int[]> PROMOTED_DEFAULTS = new LinkedHashMap<>();
 
     static {
-        PROMOTED_DEFAULTS.put("horde.base-size", new int[]{7, 10});
-        PROMOTED_DEFAULTS.put("horde.wave-max-size", new int[]{7, 10});
+        PROMOTED_DEFAULTS.put("horde.interval-seconds", new int[]{30, 18});
+        PROMOTED_DEFAULTS.put("horde.base-size", new int[]{7, 16, 10});
+        PROMOTED_DEFAULTS.put("horde.wave-max-size", new int[]{7, 16, 10});
     }
 
     /** Tope de inserciones por arranque: una config absurda no puede colgar el arranque. */
@@ -318,7 +319,7 @@ final class ConfigUpdater {
     }
 
     /** Sube los valores por defecto que trae esta build SOLO si el servidor conserva el valor
-     *  viejo exacto (horde.base-size / wave-max-size 7 → 10). El comentario de la línea se queda. */
+     *  viejo exacto (horde.base-size / wave-max-size 7 o 10 → 16). El comentario de la línea se queda. */
     private static List<String> promoteDefaults(List<String> lines, List<String> promoted) {
         Map<String, Node> mine = parse(lines);
         for (Map.Entry<String, int[]> e : PROMOTED_DEFAULTS.entrySet()) {
@@ -331,10 +332,22 @@ final class ConfigUpdater {
             int hash = rest.indexOf('#');
             String comment = hash < 0 ? "" : rest.substring(hash).trim();
             String value = hash < 0 ? rest : rest.substring(0, hash).trim();
-            if (!value.equals(String.valueOf(e.getValue()[0]))) continue;
+            int[] rule = e.getValue();
+            if (!value.equals(String.valueOf(rule[0]))
+                    && !(rule.length > 2 && value.equals(String.valueOf(rule[2])))) continue;
             lines.set(node.line(), line.substring(0, colon + 1) + " " + e.getValue()[1]
                     + (comment.isEmpty() ? "" : "  " + comment));
             promoted.add(e.getKey());
+        }
+        Node distance = mine.get("horde.spawn-distance");
+        if (distance != null) {
+            String line = lines.get(distance.line());
+            String replaced = line.replace("{ min: 14, max: 28 }", "{ min: 3, max: 4 }");
+            if (!line.equals(replaced)) {
+                lines.set(distance.line(), replaced);
+                promoted.add("horde.spawn-distance.min");
+                promoted.add("horde.spawn-distance.max");
+            }
         }
         return lines;
     }

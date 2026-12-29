@@ -9,6 +9,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -68,6 +69,8 @@ public final class EventManager {
         long lastWaveMs;
         /** Número de oleadas generadas (informativo): el tamaño ya NO escala con él. */
         int waveCount = 0;
+        final Map<UUID, Long> waterSince = new HashMap<>();
+        long lastWaterCheck;
         /** Última vez que se anunció un spawn de horda (para no spamear). */
         long lastHordeAnnounceMs = 0;
         /** Última vez que se reprodujo un trueno ambiental aleatorio. */
@@ -142,13 +145,13 @@ public final class EventManager {
     /** event.global: el evento cubre TODOS los mundos cargados, no solo los de la lista. */
     private boolean globalMode = true;
     private double waveInterval, minDist, maxDist, firstWaveDelay;
-    /** Tope de la progresión de oleadas (1ª=5, 2ª=10, 3ª=15... hasta este valor). */
-    private int waveMaxSize = 30;
+    private int waveMaxSize;
+    private long waterDelay;
+    private double waterDamage;
     /** baseSize = mobs por jugador en la 1ª oleada; maxPerPlayer = techo individual dentro del
      *  pozo; maxAliveTotal = pozo compartido por todos los mundos con evento activo. */
     private int baseSize, maxPerPlayer, maxAliveTotal;
-    /** Suelo garantizado por jugador y oleada (horde.min-per-player-wave): aunque el pozo
-     *  compartido o el techo individual estén llenos, cada elegible recibe al menos estos mobs. */
+    /** Cuota mínima deseada, siempre sujeta a ambos límites. */
     private int minPerWave;
     private boolean reqArmor, lockNight, clearWeather, removeOnEnd, rewardOnStop;
     private int reqPieces;
@@ -170,14 +173,16 @@ public final class EventManager {
     void reload() {
         FileConfiguration c = plugin.getConfig();
         hordeEnabled = c.getBoolean("horde.enabled", true);
-        waveInterval = c.getDouble("horde.interval-seconds", 25);
-        baseSize = c.getInt("horde.base-size", 10);
-        waveMaxSize = Math.max(1, c.getInt("horde.wave-max-size", 10));
+        waveInterval = c.getDouble("horde.interval-seconds", 18);
+        baseSize = c.getInt("horde.base-size", 16);
+        waveMaxSize = Math.max(1, c.getInt("horde.wave-max-size", 16));
         maxAliveTotal = Math.max(1, c.getInt("horde.max-alive-total", 1000));
         maxPerPlayer = Math.max(1, c.getInt("horde.max-alive-per-player", 40));
         minPerWave = Math.max(1, c.getInt("horde.min-per-player-wave", 2));
-        minDist = c.getDouble("horde.spawn-distance.min", 14);
-        maxDist = Math.max(minDist + 1, c.getDouble("horde.spawn-distance.max", 28));
+        minDist = Math.clamp(c.getDouble("horde.spawn-distance.min", 3), 1.5, 3);
+        maxDist = Math.clamp(c.getDouble("horde.spawn-distance.max", 4), minDist + .5, 4);
+        waterDelay = Math.max(1, c.getInt("horde.water-lightning.interval-seconds", 3)) * 1000L;
+        waterDamage = c.getDouble("horde.water-lightning.damage", 12);
         firstWaveDelay = c.getDouble("event.first-wave-delay-seconds", 10);
         reqArmor = c.getBoolean("horde.require-armor.enabled", false);
         reqPieces = c.getInt("horde.require-armor.min-pieces", 1);
@@ -823,6 +828,10 @@ public final class EventManager {
             cleanupDebris(w);
         }
 
+        if (hordeEnabled && waterDamage > 0 && now - global.lastWaterCheck >= 1000) {
+            global.lastWaterCheck = now;
+            checkWater(global, players, now);
+        }
         double interval = Math.max(4, waveInterval / plugin.scaled(global.difficulty, "spawn-speed"));
         if (now - global.lastWaveMs >= interval * 1000) {
             global.lastWaveMs = now;
@@ -994,15 +1003,7 @@ public final class EventManager {
         if (eligiblePlayers.isEmpty()) return 0;
 
         // Los jefes que ya vencieron su horario salen al inicio de esta oleada, no a mitad de tick.
-        spawnQueuedBosses(s);
-
-        // Tamaño FIJO por horda: horde.base-size (10 por defecto), con wave-max-size como tope.
-        // Antes la oleada crecía con el número de oleada (5, 10, 15... hasta 30) y, con la
-        // dificultad, cada horda metía decenas de mobs de golpe: con un solo jugador el servidor
-        // acababa con cientos de mobs vivos. La progresión la marca el TIEMPO, no el tamaño:
-        // cada horde.interval-seconds cae otra horda de 10.
-        // Un jefe vivo NO condiciona la oleada: los jefes tienen cupo propio (no gastan el pozo
-        // ni el techo de 40) y salen al inicio de la oleada, así que la horda de 10 cae igual.
+        if (only == null) spawnQueuedBosses(s);
         s.waveCount++;
         int perWave = Math.max(1, Math.min(waveMaxSize,
                 (int) Math.round(baseSize * plugin.scaled(s.difficulty, "horde-size"))));
@@ -1012,96 +1013,90 @@ public final class EventManager {
         // evento no suman ni reciben nada (spawnWave solo corre sobre sesiones).
         int free = Math.max(0, maxAliveTotal - poolAlive());
         int totalEligible = Math.max(1, poolEligible());
-        int share = free <= 0 ? 0 : Math.max(1, free / totalEligible);
+        Collections.shuffle(eligiblePlayers);
         int remaining = free;
         int spawned = 0;
         boolean announceHorde = s.lastHordeAnnounceMs == 0 || System.currentTimeMillis() - s.lastHordeAnnounceMs > 30_000L;
-        // OJO: no hay "break" cuando el pozo está lleno. Antes se cortaba el bucle y el suelo
-        // garantizado de horde.min-per-player-wave nunca llegaba a ejecutarse justo en el caso
-        // para el que existe (pozo/techo llenos = oleada vacía).
+
         for (Player p : eligiblePlayers) {
             // Cuota de la oleada: su parte del pozo, su techo individual y lo que aún queda libre.
             int alive = aliveByPlayer.getOrDefault(p.getUniqueId(), 0);
-            int room = Math.min(Math.min(share, maxPerPlayer - alive), remaining);
-            // Cada horda trae SIEMPRE sus mobs (10): no hay relleno extra de golpe. El techo de
-            // 40 vivos por jugador se alcanza acumulando hordas (10, 20, 30, 40 cada 30 s), no
-            // con un pico de 40 mobs de una sola vez.
-            int amount;
-            boolean force = false;
-            if (room > 0) {
-                amount = Math.min(perWave, room);
-            } else {
-                // Suelo garantizado (horde.min-per-player-wave): con el pozo compartido o la cuota
-                // de la oleada agotada, el jugador recibe igualmente una oleada mínima. Antes un
-                // contador desfasado o un pozo lleno dejaban la oleada en CERO y el evento entero
-                // sin un solo mob; nadie debe quedarse sin mobs, ni los jugadores de Bedrock.
-                // Eso sí: el suelo NUNCA rebasa el techo de 40 vivos por jugador; con el jugador a
-                // tope la oleada no le suma mobs (van cayendo conforme mata).
-                amount = Math.min(Math.min(perWave, minPerWave), Math.max(0, maxPerPlayer - alive));
-                // Salta el tope duro del pozo que hay dentro de spawn(): si no, el suelo
-                // garantizado se quedaba en cero con max-alive-total alcanzado.
-                force = amount > 0;
-            }
-            if (amount <= 0) continue;
-            // Rayo cinematográfico + anuncio de horda cayendo (como mucho uno cada 30 s)
-            if (announceHorde) {
-                announceHorde = false;
-                // Encontrar un punto de spawn para el rayo cinematográfico
-                Location rayPoint = findSpawn(p.getLocation(), minDist, maxDist);
-                if (rayPoint != null) {
-                    w.strikeLightningEffect(rayPoint);
-                    w.playSound(rayPoint, org.bukkit.Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.6f, 0.8f);
+            int amount = CloseHorde.quota(remaining, totalEligible, maxPerPlayer - alive, perWave, minPerWave);
+            if (amount == 0) continue;
+            List<CloseHorde.Spot> sites = nearbySites(p.getLocation(), p.isInWater());
+            int made = 0;
+            for (CloseHorde.Spot site : sites) {
+                if (made >= amount) break;
+                Location loc = location(w, site);
+                MobDef d = Util.pick(mobs, MobDef::weight);
+                if (d == null) break;
+                LivingEntity mob = spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(),
+                        d.equipment(), d.equipChance(), s.difficulty, d.table(), p);
+                if (mob == null || !mob.isValid()) continue;
+                if (made++ == 0) {
+                    w.spawnParticle(Particle.DUST, loc, 10, .3, .4, .3, .05,
+                            new Particle.DustOptions(org.bukkit.Color.RED, 1.2f));
+                    if (announceHorde) {
+                        announceHorde = false;
+                        s.lastHordeAnnounceMs = System.currentTimeMillis();
+                        w.strikeLightningEffect(loc);
+                        if (plugin.messages().announce("horde", true))
+                            plugin.messages().world(w, "event.horde-descending", "player", p.getName());
+                    }
                 }
-                s.lastHordeAnnounceMs = System.currentTimeMillis();
-                if (plugin.messages().announce("horde", true))
-                    // Solo el mundo del jugador: antes se filtraba a los demás mundos.
-                    plugin.messages().world(p.getWorld(), "event.horde-descending", "player", p.getName());
             }
-            int made = spawnBatch(p, s, amount, force);
             spawned += made;
-            remaining = Math.max(0, remaining - made);
+            remaining -= made;
         }
         return spawned;
     }
 
-    /** Spawnea hasta `amount` mobs de la horda alrededor de `p` (el cupo del dueño lo anota
-     *  spawn()). Es el único camino de spawn de la oleada: los huecos que dejan las bajas los
-     *  repone la oleada siguiente, no un repoblado aparte. */
-    private int spawnBatch(Player p, Session s, int amount, boolean force) {
-        int spawned = 0;
-        for (int i = 0; i < amount; i++) {
-            // Escala visual moderada: cada 5 mobs en lugar de cada 3, para no saturar el mundo
-            // con rayos y partículas cuando ya hay mods y 20 jugadores.
-            if (i % 5 == 0) spawnEffect(p);
-            if (spawnOne(p, s, force)) spawned++;
+    private void checkWater(Session s, List<Player> players, long now) {
+        Set<UUID> exposed = new HashSet<>();
+        for (Player p : players) {
+            if (!p.isInWater() || !eligible(p, s)) continue;
+            Location here = p.getLocation();
+            boolean hasShore = !nearbySites(here, true).isEmpty();
+            UUID id = p.getUniqueId();
+            if (!hasShore) exposed.add(id);
+            if (CloseHorde.strike(s.waterSince, id, !hasShore, now, waterDelay)) {
+                // Efecto sin incendios ni daño colateral. El daño respeta las protecciones.
+                s.world.strikeLightningEffect(here);
+                p.damage(waterDamage);
+            }
         }
-        // El cupo del dueño lo lleva spawn(), el único punto por el que nace cada mob.
-        return spawned;
+        s.waterSince.keySet().retainAll(exposed);
     }
 
-    /** Un mob de la horda junto a `p`, elegido de la tabla de pesos. */
-    private boolean spawnOne(Player p, Session s, boolean force) {
-        Location loc = findSpawn(p.getLocation(), minDist, maxDist);
-        // Suelo garantizado de spawn: si el terreno no ofrece un hueco a 14-28 bloques (cueva,
-        // techo bajo, agua, isla, plataforma de Bedrock…), se busca más cerca y, como último
-        // recurso, se usa la posición del jugador. Antes ese null se llevaba el mob y el jugador
-        // veía la horda anunciada sin ni un solo mob.
-        if (loc == null) loc = findSpawn(p.getLocation(), 3, 8);
-        if (loc == null) loc = p.getLocation().clone().add(0, 0.2, 0);
-        MobDef d = Util.pick(mobs, MobDef::weight);
-        if (d == null) return false;
-        return spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(), d.equipment(),
-                d.equipChance(), s.difficulty, d.table(), p, false, force) != null;
+    private List<CloseHorde.Spot> nearbySites(Location c, boolean swimming) {
+        World w = c.getWorld();
+        return CloseHorde.sites(c.getX(), c.getY(), c.getZ(), minDist, maxDist, swimming,
+                (x, y, z) -> drySite(w, x, y, z));
     }
 
-    /** Rayo + polvo rojo que acompañan la caída de cada 5 mobs. */
-    private void spawnEffect(Player p) {
-        World w = p.getWorld();
-        Location spot = findSpawn(p.getLocation(), minDist, maxDist);
-        if (spot == null) return;
-        w.strikeLightningEffect(spot);
-        w.spawnParticle(org.bukkit.Particle.DUST, spot.add(0, 1, 0), 10, 0.3, 0.4, 0.3, 0.05,
-                new org.bukkit.Particle.DustOptions(org.bukkit.Color.RED, 1.2f));
+    private static Location location(World world, CloseHorde.Spot site) {
+        return new Location(world, site.x() + .5, site.y(), site.z() + .5);
+    }
+
+    Location nearPlayer(Player target) {
+        List<CloseHorde.Spot> sites = nearbySites(target.getLocation(), target.isInWater());
+        return sites.isEmpty() ? null : location(target.getWorld(), sites.getFirst());
+    }
+
+    private static boolean drySite(World w, int x, int y, int z) {
+        if (y <= w.getMinHeight() || y + 1 >= w.getMaxHeight() || !w.isChunkLoaded(x >> 4, z >> 4))
+            return false;
+        Block feet = w.getBlockAt(x, y, z);
+        Block ground = feet.getRelative(BlockFace.DOWN);
+        if (!ground.getType().isOccluding() || UNSAFE_GROUND.contains(ground.getType())
+                || ground.getBlockData() instanceof org.bukkit.block.data.Waterlogged water && water.isWaterlogged())
+            return false;
+        return clear(feet) && clear(feet.getRelative(BlockFace.UP));
+    }
+
+    private static boolean clear(Block b) {
+        Material type = b.getType();
+        return type.isAir() || type == Material.SHORT_GRASS || type == Material.TALL_GRASS;
     }
 
     /** Mob de refuerzo (invocaciones de jefes): usa la definición de la horda si existe.
@@ -1126,24 +1121,22 @@ public final class EventManager {
     public LivingEntity spawnBoss(Location loc, EntityType type, double health, double dmg, double speed, String name,
                                   Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table, Player target) {
         return spawn(loc, type, health, dmg, speed, name == null ? null : Util.mini(name),
-                equip, equipChance, diff, table, target, true, true);
+                equip, equipChance, diff, table, target, true);
     }
 
     public LivingEntity spawn(Location loc, EntityType type, double health, double dmg, double speed, Component display,
                               Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table, Player target) {
-        return spawn(loc, type, health, dmg, speed, display, equip, equipChance, diff, table, target, false, false);
+        return spawn(loc, type, health, dmg, speed, display, equip, equipChance, diff, table, target, false);
     }
 
     private LivingEntity spawn(Location loc, EntityType type, double health, double dmg, double speed, Component display,
                                Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table,
-                               Player target, boolean boss, boolean force) {
+                               Player target, boolean boss) {
         // Techo duro del evento en el ÚNICO punto por el que nacen la horda y los esbirros (SUMMON
         // y SWARM). Los JEFES quedan fuera: tienen cupo propio y prioritario, así que ni el pozo ni
         // el techo de 40 los bloquean ni los descuentan.
         Session sess = session(loc.getWorld());
-        // force = suelo garantizado de la oleada (horde.min-per-player-wave): nace aunque el pozo
-        // compartido esté lleno, que es justo el caso en el que antes no salía ni un mob.
-        if (!boss && !force && sess != null && poolAlive() >= maxAliveTotal) return null;
+        if (!boss && sess != null && poolAlive() >= maxAliveTotal) return null;
         Entity ent;
         try {
             ent = loc.getWorld().spawnEntity(loc, type);
@@ -1158,7 +1151,7 @@ public final class EventManager {
             plugin.getLogger().warning("No se pudo spawnear " + type + ": " + ex.getMessage());
             return null;
         }
-        if (!(ent instanceof LivingEntity le)) { ent.remove(); return null; }
+        if (!(ent instanceof LivingEntity le) || !le.isValid()) { ent.remove(); return null; }
 
         // Suma al pozo del evento solo si el mundo tiene una sesión: un mob invocado a mano fuera
         // de evento no consume presupuesto. El cupo del dueño se lleva aquí, en el punto de
@@ -1371,12 +1364,7 @@ public final class EventManager {
             for (int dy : DY) {
                 int y = c.getBlockY() + dy;
                 if (y <= minY || y >= maxY) continue;
-                Block feet = w.getBlockAt(x, y, z);
-                if (!feet.isPassable() || feet.isLiquid()) continue;
-                Block head = feet.getRelative(BlockFace.UP);
-                if (!head.isPassable() || head.isLiquid()) continue;
-                Material ground = feet.getRelative(BlockFace.DOWN).getType();
-                if (!ground.isSolid() || UNSAFE_GROUND.contains(ground)) continue;
+                if (!drySite(w, x, y, z)) continue;
                 return new Location(w, x + 0.5, y, z + 0.5);
             }
         }
