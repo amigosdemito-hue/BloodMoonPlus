@@ -8,7 +8,7 @@
 #  se tocan nunca. `config-version` marca la versión del archivo: con el mismo
 #  número o mayor no se añade nada (súbelo a mano si quieres congelarlo).
 # ============================================================
-config-version: 5
+config-version: 6
 
 # Mundos donde ocurre el evento (si un horario no define los suyos).
 worlds:
@@ -57,7 +57,7 @@ worlds:
 # ------------------------------------------------------------
 schedule:
   enabled: true
-  mode: weekly                   # weekly | interval
+  mode: weekly                   # weekly | interval | random-night
   timezone: "America/Mexico_City"
   interval-hours: 72            # solo para modo interval
   grace-seconds: 180            # si el servidor estaba apagado a la hora exacta, aún se dispara dentro de este margen
@@ -117,7 +117,7 @@ event:
   first-wave-delay-seconds: 3   # segundos exactos del arranque a la primera horda
   remove-mobs-on-end: true
   force-difficulty: true           # sube la dificultad del mundo a EASY si está en Pacífico (necesario para spawnear mobs); se restaura al terminar
-  protect-terrain: true            # las explosiones de mobs (creepers, etc.) NO rompen bloques; el jefe de la Luna SÍ los rompe (como el Wither vanilla)
+  protect-terrain: true            # las explosiones de mobs (creepers, etc.) NO rompen bloques (incluye jefes)
   block-wither-spawn: true        # bloquea el spawn de CUALQUIER Wither excepto el jefe de la Luna (tag bloodmoon_boss); desactívalo si quieres Withers normales
   reward-on-stop: false         # dar recompensa a supervivientes si se detiene con /luna stop
   commands-on-start: []         # consola; {world}
@@ -295,3 +295,24 @@ loot:
   require-player-kill: true
   keep-vanilla-drops: false
   glow-rarities: [LEGENDARIO, MITICO]   # items que brillan e ignoran lava/explosiones al caer
+
+# Invasión Carmesí. La agenda aleatoria requiere schedule.mode: random-night.
+invasion:
+  night-chance: 0.20
+  spawns-per-tick: 16
+  particles-min-tps: 18
+  orphan-seconds: 45
+  afk-seconds: 180
+  special-waves: true
+  cycle-growth: 0.10
+  max-growth: 0.50
+  mutation-chance: 0.20
+  anti-shelter: true
+  supplies-every-waves: 5
+  personal-kills: 25
+  global-kills: 150
+  streak-min-seconds: 120
+  shop:
+    hunger: 90
+    execution: 120
+    apple: 15

@@ -15,6 +15,8 @@ import java.io.File;
 
 public final class BloodMoonPlus extends JavaPlugin {
     private Messages messages;
+    Progression progress;
+    Mutations mutations;
     private LocaleManager locales;
     private WorldConfigRegistry worldConfigs;
     private PlaceholderSnapshotService snapshots;
@@ -74,7 +76,12 @@ public final class BloodMoonPlus extends JavaPlugin {
         survivors = new SurvivorManager(this);
         mythic = new MythicBridge(this);
         discord = new DiscordNotifier(this);
+        progress = new Progression(this);
+        mutations = new Mutations(this);
         reloadAll();
+        Bukkit.getPluginManager().registerEvents(progress, this);
+        Bukkit.getPluginManager().registerEvents(mutations, this);
+        Bukkit.getScheduler().runTaskTimer(this, events::drain, 1L, 1L);
 
         // Orden de tareas: eventos y boss antes que los snapshots para garantizar que los
         // placeholders lean un estado coherente.
@@ -104,6 +111,7 @@ public final class BloodMoonPlus extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (progress != null) progress.close();
         if (events != null) events.shutdown();
         if (data != null) data.saveNow();
         if (stats != null) stats.saveNow();

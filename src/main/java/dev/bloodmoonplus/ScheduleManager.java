@@ -23,7 +23,7 @@ import java.util.*;
  */
 public final class ScheduleManager {
 
-    public enum Mode { INTERVAL, WEEKLY }
+    public enum Mode { INTERVAL, WEEKLY, RANDOM_NIGHT }
 
     public record Slot(DayOfWeek day, LocalTime time, double difficulty, int duration, List<String> worlds) {}
 
@@ -67,6 +67,7 @@ public final class ScheduleManager {
         String modeStr = c.getString("schedule.mode", "weekly").toLowerCase(Locale.ROOT);
         switch (modeStr) {
             case "interval", "horas", "hours" -> mode = Mode.INTERVAL;
+            case "random-night" -> { mode = Mode.RANDOM_NIGHT; return; }
             default -> mode = Mode.WEEKLY;
         }
 
@@ -148,10 +149,33 @@ public final class ScheduleManager {
         // Discord) de eventos que no van a ocurrir.
         if (plugin.data().isDisabled()) return;
         if (mode == Mode.INTERVAL) { tickInterval(); return; }
+        if (mode == Mode.RANDOM_NIGHT) { randomNight(); return; }
         tickWeekly();
     }
 
     /** Modo weekly: horarios fijos por día de la semana. */
+    private void randomNight() {
+        var c = plugin.getConfig();
+        var worlds = resolveWorlds(List.of());
+        // En modo global se usa un único reloj para no multiplicar la probabilidad.
+        for (World w : worlds) {
+            if (w.getEnvironment() != World.Environment.NORMAL) continue;
+            if (!plugin.events().isActive(w) && InvasionRules.night(w.getTime())) {
+                long day = w.getFullTime() / 24000L;
+                String key = "night-roll." + w.getUID();
+                if (plugin.data().read(y -> y.getLong(key, -1)) != day) {
+                    plugin.data().update(y -> y.set(key, day));
+                    if (Math.random() < c.getDouble("invasion.night-chance", .2)) {
+                        var targets = startable(plugin.events().isGlobalMode() ? worlds : List.of(w));
+                        plugin.events().startIn(targets, c.getDouble("difficulty.default", 1),
+                                c.getInt("event.duration-minutes", 20));
+                    }
+                }
+            }
+            if (plugin.events().isGlobalMode()) break;
+        }
+    }
+
     private void tickWeekly() {
         if (slots.isEmpty()) return;
         ZonedDateTime now = ZonedDateTime.now(zone);
@@ -314,6 +338,7 @@ public final class ScheduleManager {
     // ------------------------------------------------------------------ consulta
 
     public List<Upcoming> upcoming(int limit) {
+        if (mode == Mode.RANDOM_NIGHT) return List.of();
         ZonedDateTime now = ZonedDateTime.now(zone);
         List<Upcoming> out = new ArrayList<>();
 

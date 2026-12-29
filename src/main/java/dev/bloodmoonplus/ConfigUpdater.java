@@ -36,7 +36,7 @@ final class ConfigUpdater {
 
     /** Versión del juego de claves de config.yml que trae esta build. Súbela cuando añadas
      *  claves nuevas al config.yml del JAR. */
-    static final int CONFIG_CONTENT_VERSION = 5;
+    static final int CONFIG_CONTENT_VERSION = 6;
 
     /** Valores por defecto que esta build sube cuando el servidor aún tiene el anterior EXACTO
      *  (clave → {valor viejo, valor nuevo}). Si el admin ya lo cambió, no se toca: así un servidor

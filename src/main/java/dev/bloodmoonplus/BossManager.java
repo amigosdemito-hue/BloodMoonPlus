@@ -169,6 +169,7 @@ public final class BossManager {
         plugin.getLogger().info("Jefes cargados: " + defs.size());
     }
 
+    BossDef definition(String id) { return defs.get(id); }
     public Set<String> ids() { return defs.keySet(); }
 
     public boolean isBoss(Entity e) { return alive.containsKey(e.getUniqueId()); }
@@ -469,12 +470,13 @@ public final class BossManager {
 
     /** Mini-jefe creeper: mediano, cargado y con la mecha encendida. Explota y muere en la
      *  explosión; su daño no toca al jefe que lo invocó (el jefe es inmune a explosiones). */
-    private boolean spawnMini(Location loc, int fuseSec, double power) {
+    private boolean spawnMini(Location loc, int fuseSec, double power, Player victim) {
         World w = loc.getWorld();
         if (w == null) return false;
         // El pozo manda también aquí: con el presupuesto lleno no nace otra cría.
-        if (plugin.events().poolFull()) return false;
+        if (!plugin.events().room(victim) || !EventManager.fits(loc, EntityType.CREEPER)) return false;
         org.bukkit.entity.Creeper c = w.spawn(loc, org.bukkit.entity.Creeper.class);
+        if (!c.isValid()) return false;
         c.customName(Util.mini("<green><bold>Cría del Cataclismo"));
         c.setCustomNameVisible(true);
         AttributeInstance hp = c.getAttribute(Attribute.MAX_HEALTH);
@@ -495,7 +497,7 @@ public final class BossManager {
         c.addScoreboardTag(EventManager.HORDE_TAG);
         c.addScoreboardTag(MINION_TAG);
         // Ocupa su hueco al nacer, sin esperar al resync de countHordeAlive.
-        plugin.events().countInPool(c);
+        plugin.events().countInPool(c, victim);
         return true;
     }
 
@@ -521,7 +523,7 @@ public final class BossManager {
                 for (int i = 0; i < n; i++) {
                     Player victim = near.get(rnd.nextInt(near.size()));
                     Location loc = plugin.events().nearPlayer(victim);
-                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, victim);
+                    if (loc != null && EventManager.fits(loc, type)) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, 1.5f, 0.8f);
                 w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
@@ -711,7 +713,7 @@ public final class BossManager {
                 w.spawnParticle(Particle.SMOKE, loc, 35, radius / 3, 0.5, radius / 3, 0.04);
                 // Fase enloquecida: la explosión revienta el terreno (cráter de ~6 bloques).
                 // En fase normal solo empuja, para no destruir el mapa cada 50 s.
-                if (bi.enraged) blastTerrain(w, loc, 6);
+                if (bi.enraged && !plugin.events().protectTerrain()) blastTerrain(w, loc, 6);
                 int processed = 0;
                 for (Entity ent : w.getNearbyEntities(loc, radius, radius, radius)) {
                     // Tope duro: una granja con cientos de mobs apilados no puede colgar el tick.
@@ -748,9 +750,10 @@ public final class BossManager {
                 count = Math.min(count, room);
                 int spawned = 0;
                 for (int i = 0; i < count; i++) {
-                    Location loc = plugin.events().nearPlayer(near.get(rnd.nextInt(near.size())));
+                    Player victim = near.get(rnd.nextInt(near.size()));
+                    Location loc = plugin.events().nearPlayer(victim);
                     if (loc == null) continue;
-                    if (spawnMini(loc, fuse, power)) spawned++;
+                    if (spawnMini(loc, fuse, power, victim)) spawned++;
                 }
                 if (spawned == 0) return true; // Sin suelo seco: respetar la recarga.
                 w.playSound(boss.getLocation(), Sound.ENTITY_CREEPER_PRIMED, 1.5f, 0.7f);

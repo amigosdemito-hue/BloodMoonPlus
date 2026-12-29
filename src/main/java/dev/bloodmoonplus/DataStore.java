@@ -30,6 +30,17 @@ public final class DataStore {
         this.cfg = YamlConfiguration.loadConfiguration(file);
     }
 
+    // Cambios de progreso en el hilo del servidor, mismo guardado diferido que el pity.
+    <T> T read(java.util.function.Function<YamlConfiguration, T> action) {
+        lock.lock();
+        try { return action.apply(cfg); } finally { lock.unlock(); }
+    }
+
+    void update(java.util.function.Consumer<YamlConfiguration> action) {
+        lock.lock();
+        try { dirty = true; action.accept(cfg); } finally { lock.unlock(); }
+    }
+
     void saveNow() {
         lock.lock();
         try {
@@ -37,6 +48,7 @@ public final class DataStore {
                 cfg.save(file);
             } catch (IOException e) {
                 plugin.getLogger().warning("No se pudo guardar data.yml: " + e.getMessage());
+                return;
             }
             dirty = false;
         } finally {

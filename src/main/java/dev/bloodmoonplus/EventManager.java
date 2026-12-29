@@ -54,6 +54,8 @@ public final class EventManager {
         public final Set<UUID> leftWorld = new HashSet<>();
         public final Set<UUID> participants = new HashSet<>();
         /** Primera vez que cada jugador participó: tiempo real de participación. */
+        final Participation activity = new Participation();
+        public boolean idle(UUID id) { return activity.inactive.contains(id); }
         public final Map<UUID, Long> joinedAtMs = new HashMap<>();
         public final Map<UUID, Integer> kills = new HashMap<>();
         final List<BossManager.Pending> pendingBosses = new ArrayList<>();
@@ -63,6 +65,7 @@ public final class EventManager {
         /** Mobs de la Luna vivos en este mundo (horda + esbirros de jefe). Es lo que suma al pozo
          *  compartido de horde.max-alive-total; los jefes NO, que tienen cupo propio. Lo
          *  resincroniza countHordeAlive cada ~2 s. */
+        final Map<UUID, Long> absent = new HashMap<>();
         int aliveTotal;
         /** Dificultad original del mundo, para restaurarla al terminar si fue forzada. */
         Difficulty originalDifficulty;
@@ -386,7 +389,7 @@ public final class EventManager {
                 p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1f, 0.5f);
                 p.playSound(p.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1f, 0.6f);
                 // Partículas rojas rodeando al jugador (niebla de sangre)
-                p.getWorld().spawnParticle(org.bukkit.Particle.DUST, p.getLocation().add(0, 1, 0), 30, 1.5, 1.5, 1.5, 0.05,
+                if (particles()) p.spawnParticle(org.bukkit.Particle.DUST, p.getLocation().add(0, 1, 0), 30, 1.5, 1.5, 1.5, 0.05,
                         new org.bukkit.Particle.DustOptions(org.bukkit.Color.fromRGB(180, 0, 0), 1.8f));
                 // Glowing rojo para que la niebla visual sea continua
                 p.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.GLOWING, 20 * 30, 0, false, false));
@@ -474,6 +477,8 @@ public final class EventManager {
         if (lockNight) setWorldTime(s.world, endTime);
         restoreDifficulty(s.world, s);
 
+        queue.removeIf(batch -> batch.session == s);
+        plugin.progress.finish(s, natural);
         if (natural || rewardOnStop) {
             // Primero el sistema de recompensas granular del SurvivorManager (deshabilitado por default en WorldConfig)
             var eligible = plugin.survivors().processRewards(s, natural);
@@ -773,9 +778,10 @@ public final class EventManager {
                 global.participants.add(p.getUniqueId());
                 // Hora de entrada real (los placeholders y SurvivorRewards ya no usan la
                 // duración total del evento como "participación").
-                global.joinedAtMs.putIfAbsent(p.getUniqueId(), now);
+                global.activity.sample(p, global, now, plugin.getConfig().getInt("invasion.afk-seconds", 180));
             }
         }
+        plugin.progress.tick(global, now);
         updateBar(global, now);
         if (lockNight) setWorldTime(w, nightTime);
         // Ambiente cinematográfico reducido para servidores con mods y muchos jugadores:
@@ -813,7 +819,7 @@ public final class EventManager {
         if (now - global.lastFogMs >= 4_000L) {
             global.lastFogMs = now;
             for (Player p : players) {
-                w.spawnParticle(org.bukkit.Particle.DUST, p.getLocation().add(0, 0.5, 0), 6, 0.7, 0.35, 0.7, 0.02,
+                if (particles()) p.spawnParticle(org.bukkit.Particle.DUST, p.getLocation().add(0, 0.5, 0), 6, 0.7, 0.35, 0.7, 0.02,
                         new org.bukkit.Particle.DustOptions(org.bukkit.Color.fromRGB(140, 0, 0), 0.9f));
                 if (!p.hasPotionEffect(org.bukkit.potion.PotionEffectType.GLOWING)) {
                     p.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.GLOWING, 20 * 10, 0, false, false));
@@ -835,7 +841,7 @@ public final class EventManager {
         double interval = Math.max(4, waveInterval / plugin.scaled(global.difficulty, "spawn-speed"));
         if (now - global.lastWaveMs >= interval * 1000) {
             global.lastWaveMs = now;
-            spawnWave(global);
+            enqueue(global, null, true);
         }
         plugin.bosses().tickSpawns(global, now);
         // Sin oleadas no había quien consumiera la cola de jefes: spawnQueuedBosses() solo se
@@ -948,10 +954,14 @@ public final class EventManager {
     /** Suma al pozo un esbirro que no pasó por {@link #spawn}: la cría de SWARM la crea BossManager
      *  directamente con World#spawn. Así ocupa su hueco en el mismo instante en que aparece y no
      *  hay que esperar al resync de countHordeAlive. Un mundo sin sesión no suma nada. */
-    public void countInPool(Entity mob) {
+    public void countInPool(Entity mob, Player target) {
         if (mob == null) return;
         Session s = session(mob.getWorld());
-        if (s != null) s.aliveTotal++;
+        if (s != null) {
+            s.aliveTotal++;
+            mob.getPersistentDataContainer().set(Keys.OWNER, PersistentDataType.STRING, target.getUniqueId().toString());
+            aliveByPlayer.merge(target.getUniqueId(), 1, Integer::sum);
+        }
     }
 
     /** Mobs de la Luna vivos en TODOS los mundos con evento activo (horda + esbirros; los jefes
@@ -982,83 +992,183 @@ public final class EventManager {
         for (String id : queue) if (!plugin.bosses().spawn(s, id)) s.dueBosses.add(id);
     }
 
-    public int spawnWave(Session s) { return spawnWave(s, null); }
+    private final Deque<Batch> queue = new ArrayDeque<>();
+    private static final class Batch {
+        final Session session;
+        final UUID player;
+        final int phase;
+        int remaining;
+        boolean started;
+        Location center;
+        final Deque<CloseHorde.Spot> sites = new ArrayDeque<>();
 
-    /** Oleada dirigida a un solo jugador (/luna horde <jugador>). Con null es la oleada global. */
-    public int spawnWave(Session s, Player only) {
+        Batch(Session session, UUID player, int amount, int phase) {
+            this.session = session;
+            this.player = player;
+            this.phase = phase;
+            remaining = amount;
+        }
+    }
+
+    String debug() {
+        return String.format(Locale.ROOT, "TPS %.1f · %d/%d criaturas · %d lotes · %d intentos/tick · %d mundos",
+                Bukkit.getTPS()[0], poolAlive(), maxAliveTotal, queue.size(), budget(), sessions.size());
+    }
+
+    private int budget() {
+        return InvasionRules.budget(plugin.getConfig().getInt("invasion.spawns-per-tick", 16), Bukkit.getTPS()[0]);
+    }
+
+    boolean particles() {
+        return Bukkit.getTPS()[0] >= plugin.getConfig().getDouble("invasion.particles-min-tps", 18);
+    }
+
+    boolean room(Player p) {
+        return !poolFull() && aliveByPlayer.getOrDefault(p.getUniqueId(), 0) < maxPerPlayer;
+    }
+
+    // El comando dirigido conserva su resultado inmediato. Las oleadas completas van a la cola.
+    public int spawnWave(Session s) { return enqueue(s, null, false); }
+    public int spawnWave(Session s, Player only) { return enqueue(s, only, false); }
+
+    private int enqueue(Session s, Player only, boolean automatic) {
         if (!hordeEnabled || mobs.isEmpty()) return 0;
+        List<Player> targets = new ArrayList<>();
         if (only != null) {
-            // Oleada dirigida (/luna horde <jugador>): es un comando manual, así que se invoca
-            // para ESE jugador aunque esté en creativo, espectador o marque Bedrock. Antes se
-            // exigía la misma elegibilidad que a la horda del evento y el comando respondía
-            // "0 mobs" sin explicar nada (era el caso típico al probarlo como admin).
-            if (!only.isOnline() || !only.getWorld().equals(s.world)) return 0;
-        } else if (!hasEligiblePlayers(s)) return 0;
-        World w = s.world;
-        List<Player> targets = only != null ? List.of(only) : w.getPlayers();
-
-        // Jugadores elegibles UNA sola vez: antes se recalculaba con stream() y otra vez en el bucle.
-        List<Player> eligiblePlayers = new ArrayList<>(targets.size());
-        for (Player p : targets) if (only != null || eligible(p, s)) eligiblePlayers.add(p);
-        if (eligiblePlayers.isEmpty()) return 0;
-
-        // Los jefes que ya vencieron su horario salen al inicio de esta oleada, no a mitad de tick.
-        if (only == null) spawnQueuedBosses(s);
-        s.waveCount++;
-        int perWave = Math.max(1, Math.min(waveMaxSize,
+            if (!only.isOnline() || only.isDead() || !only.getWorld().equals(s.world)) return 0;
+            targets.add(only);
+        } else {
+            for (Player p : s.world.getPlayers()) if (eligible(p, s)) targets.add(p);
+        }
+        if (targets.isEmpty()) return 0;
+        int phase = 0;
+        if (automatic) {
+            spawnQueuedBosses(s);
+            s.waveCount++;
+            if (plugin.getConfig().getBoolean("invasion.special-waves", true))
+                phase = InvasionRules.phase(s.waveCount);
+            plugin.progress.wave(s, phase, targets);
+        }
+        int size = Math.max(1, Math.min(waveMaxSize,
                 (int) Math.round(baseSize * plugin.scaled(s.difficulty, "horde-size"))));
-        // Pozo compartido por los mundos con evento: el hueco libre se reparte entre los elegibles
-        // de TODOS esos mundos, no solo los del mundo que tickea primero. Así nadie acapara y
-        // quien entra tarde recibe su parte sin que se le quiten mobs a otro. Los mundos sin
-        // evento no suman ni reciben nada (spawnWave solo corre sobre sesiones).
-        int free = Math.max(0, maxAliveTotal - poolAlive());
-        int totalEligible = Math.max(1, poolEligible());
-        Collections.shuffle(eligiblePlayers);
-        int remaining = free;
-        int spawned = 0;
-        boolean announceHorde = s.lastHordeAnnounceMs == 0 || System.currentTimeMillis() - s.lastHordeAnnounceMs > 30_000L;
-
-        for (Player p : eligiblePlayers) {
-            // Cuota de la oleada: su parte del pozo, su techo individual y lo que aún queda libre.
-            int alive = aliveByPlayer.getOrDefault(p.getUniqueId(), 0);
-            int amount = CloseHorde.quota(remaining, totalEligible, maxPerPlayer - alive, perWave, minPerWave);
+        int free = maxAliveTotal - poolAlive();
+        int eligible = Math.max(1, poolEligible());
+        Collections.shuffle(targets);
+        int queued = 0;
+        for (Player p : targets) {
+            int left = maxPerPlayer - aliveByPlayer.getOrDefault(p.getUniqueId(), 0);
+            int amount = CloseHorde.quota(free, eligible, left, size, minPerWave);
             if (amount == 0) continue;
-            List<CloseHorde.Spot> sites = nearbySites(p.getLocation(), p.isInWater());
-            int made = 0;
-            for (CloseHorde.Spot site : sites) {
-                if (made >= amount) break;
-                Location loc = location(w, site);
-                MobDef d = Util.pick(mobs, MobDef::weight);
-                if (d == null) break;
-                LivingEntity mob = spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(),
-                        d.equipment(), d.equipChance(), s.difficulty, d.table(), p);
-                if (mob == null || !mob.isValid()) continue;
-                if (made++ == 0) {
-                    w.spawnParticle(Particle.DUST, loc, 10, .3, .4, .3, .05,
-                            new Particle.DustOptions(org.bukkit.Color.RED, 1.2f));
-                    if (announceHorde) {
-                        announceHorde = false;
-                        s.lastHordeAnnounceMs = System.currentTimeMillis();
-                        w.strikeLightningEffect(loc);
-                        if (plugin.messages().announce("horde", true))
-                            plugin.messages().world(w, "event.horde-descending", "player", p.getName());
-                    }
+            Batch b = new Batch(s, p.getUniqueId(), amount, phase);
+            if (only != null) return produce(b, p, amount);
+            if (queue.size() >= maxAliveTotal) break;
+            queue.addLast(b);
+            queued += amount;
+            free -= amount;
+        }
+        return queued;
+    }
+
+    void drain() {
+        if (queue.isEmpty()) return;
+        int tokens = budget();
+        while (tokens > 0 && !queue.isEmpty()) {
+            Batch b = queue.removeFirst();
+            int take = Math.min(tokens, Math.min(4, b.remaining));
+            tokens -= take;
+            Session s = b.session;
+            Player p = Bukkit.getPlayer(b.player);
+            if (!hordeEnabled || session(s.world) != s || p == null || !p.getWorld().equals(s.world)
+                    || !eligible(p, s) || !room(p)) continue;
+            produce(b, p, take);
+            if (b.remaining > 0 && !b.sites.isEmpty()) queue.addLast(b);
+        }
+    }
+
+    private int produce(Batch b, Player p, int limit) {
+        Session s = b.session;
+        Location here = p.getLocation();
+        if (b.center == null || b.center.distanceSquared(here) > 1) {
+            b.center = here;
+            b.sites.clear();
+            b.sites.addAll(nearbySites(here, wet(p)));
+        }
+        int made = 0;
+        if (!b.started && plugin.getConfig().getBoolean("invasion.anti-shelter", true)
+                && plugin.mutations.intercept(p, s, b.sites.isEmpty())) {
+            b.started = true;
+            b.remaining--;
+            made++;
+            limit--;
+        }
+        int checks = 0;
+        while (limit > 0 && b.remaining > 0 && !b.sites.isEmpty() && room(p) && checks++ < 32) {
+            Location loc = location(s.world, b.sites.removeFirst());
+            if (loc.distanceSquared(here) > maxDist * maxDist || !drySite(s.world, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ())) continue;
+            MobDef d = Util.pick(mobs, MobDef::weight);
+            if (d == null) break;
+            if (b.phase == 20) for (MobDef def : mobs) if (def.type() == EntityType.SKELETON) { d = def; break; }
+            if (!fits(loc, d.type())) continue;
+            limit--;
+            LivingEntity mob = spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(),
+                    d.equipment(), d.equipChance(), s.difficulty, d.table(), p);
+            if (mob == null) continue;
+            plugin.mutations.apply(mob, s, b.phase, !b.started);
+            b.remaining--;
+            made++;
+            if (!b.started) {
+                b.started = true;
+                if (particles()) p.spawnParticle(Particle.DUST, loc, 8, .3, .4, .3, .05,
+                        new Particle.DustOptions(org.bukkit.Color.RED, 1.2f));
+                long now = System.currentTimeMillis();
+                if (now - s.lastHordeAnnounceMs >= 30000) {
+                    s.lastHordeAnnounceMs = now;
+                    s.world.strikeLightningEffect(loc);
+                    if (plugin.messages().announce("horde", true))
+                        plugin.messages().world(s.world, "event.horde-descending", "player", p.getName());
                 }
             }
-            spawned += made;
-            remaining -= made;
         }
-        return spawned;
+        return made;
+    }
+
+    static boolean safeJump(Location site, EntityType type) {
+        return drySite(site.getWorld(), site.getBlockX(), site.getBlockY(), site.getBlockZ()) && fits(site, type);
+    }
+
+    static boolean fits(Location loc, EntityType type) {
+        int radius = type == EntityType.SPIDER ? 1 : 0;
+        int height = type == EntityType.WITHER_SKELETON || type == EntityType.ENDERMAN ? 3 : 2;
+        World w = loc.getWorld();
+        if (loc.getBlockY() + height > w.getMaxHeight()) return false;
+        for (int x = -radius; x <= radius; x++) for (int z = -radius; z <= radius; z++) {
+            int bx = loc.getBlockX() + x, bz = loc.getBlockZ() + z;
+            if (!w.isChunkLoaded(bx >> 4, bz >> 4)) return false;
+            for (int dy = 0; dy < height; dy++)
+                if (!clear(w.getBlockAt(bx, loc.getBlockY() + dy, bz))) return false;
+        }
+        double width = radius == 1 ? .71 : .42;
+        return w.getNearbyEntities(loc.clone().add(0, height * .5, 0), width, height * .49, width,
+                e -> e instanceof LivingEntity && !e.isDead()).isEmpty();
+    }
+
+    static boolean wet(Player p) {
+        return p.isInWater() || p.getVehicle() instanceof org.bukkit.entity.Boat boat
+                && (boat.isInWater() || boat.getLocation().subtract(0, .3, 0).getBlock().isLiquid());
     }
 
     private void checkWater(Session s, List<Player> players, long now) {
         Set<UUID> exposed = new HashSet<>();
         for (Player p : players) {
-            if (!p.isInWater() || !eligible(p, s)) continue;
+            if (!wet(p) || !eligible(p, s)) continue;
             Location here = p.getLocation();
             boolean hasShore = !nearbySites(here, true).isEmpty();
             UUID id = p.getUniqueId();
-            if (!hasShore) exposed.add(id);
+            if (!hasShore) {
+                exposed.add(id);
+                long remaining = waterDelay - (now - s.waterSince.getOrDefault(id, now));
+                if (remaining > 0) p.sendActionBar(Util.mini("<red>⚡ Busca tierra firme · " + ((remaining + 999) / 1000) + " s"));
+            }
             if (CloseHorde.strike(s.waterSince, id, !hasShore, now, waterDelay)) {
                 // Efecto sin incendios ni daño colateral. El daño respeta las protecciones.
                 s.world.strikeLightningEffect(here);
@@ -1079,7 +1189,7 @@ public final class EventManager {
     }
 
     Location nearPlayer(Player target) {
-        List<CloseHorde.Spot> sites = nearbySites(target.getLocation(), target.isInWater());
+        List<CloseHorde.Spot> sites = nearbySites(target.getLocation(), wet(target));
         return sites.isEmpty() ? null : location(target.getWorld(), sites.getFirst());
     }
 
@@ -1136,7 +1246,7 @@ public final class EventManager {
         // y SWARM). Los JEFES quedan fuera: tienen cupo propio y prioritario, así que ni el pozo ni
         // el techo de 40 los bloquean ni los descuentan.
         Session sess = session(loc.getWorld());
-        if (!boss && sess != null && poolAlive() >= maxAliveTotal) return null;
+        if (!boss && sess != null && (poolFull() || target != null && !room(target))) return null;
         Entity ent;
         try {
             ent = loc.getWorld().spawnEntity(loc, type);
@@ -1254,6 +1364,7 @@ public final class EventManager {
         String boss = src.get(Keys.BOSS, PersistentDataType.STRING);
         if (boss != null) dst.set(Keys.BOSS, PersistentDataType.STRING, boss);
 
+        Mutations.copy(from, to);
         to.addScoreboardTag(HORDE_TAG);
         if (from.getScoreboardTags().contains(BOSS_TAG)) to.addScoreboardTag(BOSS_TAG);
         if (from.customName() != null) {
@@ -1279,22 +1390,35 @@ public final class EventManager {
     public int countHordeAlive(World w) {
         if (w == null) return 0;
         int n = 0;
+        long now = System.currentTimeMillis();
+        long expiry = 1000L * Math.max(5, plugin.getConfig().getInt("invasion.orphan-seconds", 45));
+        Set<UUID> missing = new HashSet<>();
+        Session active = session(w);
         int total = 0;
         Map<UUID, Integer> owned = new HashMap<>();
         for (LivingEntity le : w.getLivingEntities()) {
             if (!isTagged(le)) continue;
             // El jefe no ocupa ni el pozo ni el techo de 40: tiene su cupo propio.
             if (le.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) continue;
+            UUID owner = ownerOf(le);
+            if (owner != null && active != null && (Bukkit.getPlayer(owner) == null || !w.equals(Bukkit.getPlayer(owner).getWorld()))) {
+                missing.add(owner);
+                if (now - active.absent.computeIfAbsent(owner, k -> now) >= expiry) {
+                    le.remove();
+                    aliveByPlayer.remove(owner);
+                    continue;
+                }
+            }
+            if (active != null) plugin.mutations.pulse(le, owner);
             total++;
             n++;
-            UUID owner = ownerOf(le);
             if (owner != null) owned.merge(owner, 1, Integer::sum);
         }
         // Los jugadores del mundo se resincronizan con lo que hay de verdad: así un mob muerto,
         // despawnado o transformado no deja el cupo inflado para siempre. El pozo del mundo se
         // reajusta igual (jefes y esbirros incluidos).
         Session s = session(w);
-        if (s != null) s.aliveTotal = total;
+        if (s != null) { s.aliveTotal = total; s.absent.keySet().retainAll(missing); }
         for (Player p : w.getPlayers()) {
             Integer count = owned.get(p.getUniqueId());
             if (count == null) aliveByPlayer.remove(p.getUniqueId());

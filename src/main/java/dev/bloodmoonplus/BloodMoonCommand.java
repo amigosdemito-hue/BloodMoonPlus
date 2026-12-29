@@ -10,11 +10,13 @@ import java.util.*;
 
 public final class BloodMoonCommand implements TabExecutor {
     private static final Map<String, String> ALIASES = new LinkedHashMap<>();
-    private static final List<String> USE_SUBS = List.of("next", "status");
-    private static final List<String> ADMIN_SUBS = List.of("start", "stop", "difficulty", "boss", "horde",
+    private static final List<String> USE_SUBS = List.of("next", "status", "tienda", "bestiario", "stats", "top", "misiones");
+    private static final List<String> ADMIN_SUBS = List.of("debug", "start", "stop", "difficulty", "boss", "horde",
             "killmobs", "give", "items", "chances", "refresh", "reload", "enable", "disable");
 
     static {
+        for (String s : USE_SUBS) ALIASES.put(s, s);
+        ALIASES.put("debug", "debug");
         for (String s : new String[]{"status", "next", "start", "stop", "difficulty", "boss", "horde", "killmobs",
                 "give", "items", "chances", "refresh", "reload", "enable", "disable"}) ALIASES.put(s, s);
         ALIASES.put("activar", "enable"); ALIASES.put("encender", "enable");
@@ -56,6 +58,8 @@ public final class BloodMoonCommand implements TabExecutor {
         String[] a = args.length <= 1 ? new String[0] : Arrays.copyOfRange(args, 1, args.length);
 
         switch (sub) {
+            case "debug" -> s.sendMessage(plugin.events().debug());
+            case "stats", "top", "misiones", "tienda", "bestiario" -> plugin.progress.command(s, sub);
             case "status" -> status(s);
             case "next" -> next(s);
             case "start" -> start(s, a);
@@ -367,13 +371,7 @@ public final class BloodMoonCommand implements TabExecutor {
         }
         int total = 0;
         for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
-        if (total == 0) {
-            // Mismo reintento que con /luna horde <jugador>: un contador desfasado no debe
-            // dejar la oleada global en cero.
-            for (EventManager.Session ses : all) plugin.events().countHordeAlive(ses.world);
-            for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
-        }
-        m().send(s, "cmd.horde-spawned", "count", String.valueOf(total));
+        s.sendMessage("Horda en cola · hasta " + total + " criaturas según el espacio disponible.");
     }
 
     /** /luna refresh <jugador|all>: aplica al instante la puesta al día de los objetos de la
@@ -456,6 +454,10 @@ public final class BloodMoonCommand implements TabExecutor {
     }
 
     private void next(CommandSender s) {
+        if (plugin.schedule().mode() == ScheduleManager.Mode.RANDOM_NIGHT) {
+            s.sendMessage("Luna aleatoria · " + Math.round(plugin.getConfig().getDouble("invasion.night-chance", .2)*100) + "% por noche");
+            return;
+        }
         if (plugin.data().isDisabled()) { m().send(s, "cmd.next-disabled"); return; }
         List<ScheduleManager.Upcoming> up = plugin.schedule().upcoming(6);
         if (up.isEmpty()) { m().send(s, "cmd.next-none"); return; }

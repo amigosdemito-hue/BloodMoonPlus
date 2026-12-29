@@ -125,16 +125,11 @@ public final class EventListener implements Listener {
         }
     }
 
-    /**
-     * Protege el terreno durante el evento: las explosiones causadas por mobs
-     * (creepers, ghasts, etc.) no rompen bloques, PERO el jefe de la Luna SÍ
-     * conserva el comportamiento vanilla (rompe bloques con sus calaveras y su
-     * explosión a media vida). Se puede desactivar con event.protect-terrain: false.
-     *
-     * Además de permitir al jefe, permitimos las explosiones originadas por
-     * sus calaveras (Wither skulls) y sus proyectiles, ya que son parte de
-     * las habilidades del jefe autorizadas a romper terreno.
-     */
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockChange(org.bukkit.event.entity.EntityChangeBlockEvent e) {
+        if (plugin.events().protectTerrain() && EventManager.isTagged(e.getEntity())) e.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobExplode(EntityExplodeEvent e) {
         // Los mini-jefes de un jefe nunca rompen bloques, ni siquiera fuera de un evento: son
@@ -149,14 +144,6 @@ public final class EventListener implements Listener {
         if (w == null || !plugin.events().isActive(w)) return;
         Entity ent = e.getEntity();
         Entity src = source(ent);
-        if (plugin.bosses().isBoss(src)) return; // el jefe rompe bloques, como el vanilla
-        if (ent instanceof org.bukkit.entity.WitherSkull ws && ws.getShooter() instanceof LivingEntity shooter) {
-            // Una calavera disparada por el jefe puede romper bloques
-            if (plugin.bosses().isBoss(shooter)) return;
-        }
-        // Solo se tocan las explosiones con origen en una criatura (creeper, ghast, calavera de
-        // un mob...). TNT, camas o anclas son cosa del jugador y no se tocan. La comprobación de
-        // jefe ya se hizo arriba, así que aquí no se repite.
         if (src instanceof LivingEntity) {
             e.blockList().clear();
             e.setYield(0f);
@@ -291,6 +278,7 @@ public final class EventListener implements Listener {
             e.getPlayer().hideBossBar(s.bar);
             // SurvivorRewards.DisqualifyOnWorldLeave: abandonar el mundo del evento descalifica
             // de la recompensa de superviviente. La opción se leía pero nunca se aplicaba.
+            s.activity.leave(e.getPlayer().getUniqueId());
             s.leftWorld.add(e.getPlayer().getUniqueId());
         }
     }
@@ -300,6 +288,7 @@ public final class EventListener implements Listener {
         EventManager.Session s = plugin.events().session(e.getPlayer().getWorld());
         if (s != null) {
             s.dead.remove(e.getPlayer().getUniqueId());
+            s.activity.leave(e.getPlayer().getUniqueId());
             s.participants.remove(e.getPlayer().getUniqueId());
         }
     }
