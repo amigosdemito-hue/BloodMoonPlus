@@ -167,7 +167,7 @@ public final class ScheduleManager {
                     if (Math.random() < c.getDouble("invasion.night-chance", .2)) {
                         var targets = startable(plugin.events().isGlobalMode() ? worlds : List.of(w));
                         plugin.events().startIn(targets, c.getDouble("difficulty.default", 1),
-                                c.getInt("event.duration-minutes", 20));
+                                c.getInt("event.duration-minutes", 20), true);
                     }
                 }
             }
@@ -317,7 +317,7 @@ public final class ScheduleManager {
 
         List<World> targets = startable(resolveWorlds(List.of()));
         if (targets.isEmpty()) return;
-        if (plugin.events().startIn(targets, defDiff, Math.max(1, defDur))) {
+        if (plugin.events().startIn(targets, defDiff, Math.max(1, defDur), true)) {
             plugin.getLogger().info("Evento interval disparado globalmente en " + targets.size()
                     + " mundo(s) (cada " + intervalHours + "h)");
         }
@@ -325,7 +325,7 @@ public final class ScheduleManager {
 
     private void fire(Slot slot) {
         List<World> targets = startable(resolveWorlds(slot.worlds()));
-        if (!targets.isEmpty()) plugin.events().startIn(targets, slot.difficulty(), slot.duration());
+        if (!targets.isEmpty()) plugin.events().startIn(targets, slot.difficulty(), slot.duration(), slot.worlds().isEmpty());
     }
 
     private void warn(Slot slot, int minutes, ZonedDateTime at) {

@@ -4,7 +4,7 @@
 
 🌐 **English** · [Español](README.md)
 
-Everything you need to know about the **10 bosses** of the Blood Moon and the **drop system** (104 items), plus the full catalogue and how the probabilities are calculated.
+Everything you need to know about the **10 surface bosses** and [6 Nether and End bosses](docs/invasion-1.1.0.md#nether-y-end) of the Blood Moon and the **drop system** (104 items), plus the full catalogue and how the probabilities are calculated.
 
 ---
 
@@ -127,7 +127,7 @@ timestamps (`<t:...:R>`), so each person sees a live countdown in their own lang
 | Abyssal Warden | 540 s | 80% | 2.0 |
 | **Crimson Scourge** | 660 s | 50% | 2.5 |
 
-## Overview of the 10 bosses
+## Overview of the 10 surface bosses
 
 | ID | Mob | Health | Damage | Scale | Phase 2 | EXP |
 |----|-----|--------|--------|-------|---------|-----|

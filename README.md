@@ -4,7 +4,7 @@
 
 🌐 **Español** · [English](README.en.md)
 
-Todo lo que necesitas saber sobre los **10 jefes** de la Luna de Sangre y el **sistema de drops** (104 objetos), más el catálogo completo y cómo se calculan las probabilidades.
+Todo lo que necesitas saber sobre los **10 jefes de superficie** y [6 jefes del Nether y el End](docs/invasion-1.1.0.md#nether-y-end) de la Luna de Sangre y el **sistema de drops** (104 objetos), más el catálogo completo y cómo se calculan las probabilidades.
 
 ---
 
@@ -128,7 +128,7 @@ propio idioma.
 | Guardián del Abismo | 540 s | 80% | 2.0 |
 | **Azote Carmesí** | 660 s | 50% | 2.5 |
 
-## Resumen de los 10 jefes
+## Resumen de los 10 jefes de superficie
 
 | ID | Mob | Vida | Daño | Escala | Fase 2 | EXP |
 |----|-----|------|------|--------|--------|-----|

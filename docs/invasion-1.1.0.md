@@ -54,3 +54,24 @@ Se conserva el calendario semanal. Para usar el sorteo por noche cambia `schedul
 - Probar misiones, cofre, efectos de armas y menús en Java y Bedrock con Geyser.
 - Desconectarse y volver, cambiar de mundo y completar dos noches consecutivas. Revisar las recompensas y la inactividad.
 - Medir TPS, MSPT y tráfico con 50 y 100 jugadores. Comprobar la cola con `/luna debug` y cancelarla con `/luna killmobs`.
+
+## Nether y End
+
+Con `event.global: true`, la Luna programada incluye el Nether y el End cargados aunque al comienzo nadie haya cruzado el portal. Si se carga una dimensión durante una Luna global, se incorpora con la misma hora de fin. Si `schedule.skip-if-no-players` está activo y todo el grupo está vacío, no arranca. Se respetan las listas explícitas de mundos. Para la agenda aleatoria global se usa la noche del primer mundo normal como reloj común. Se mantienen los ciclos de luz propios del Nether y del End.
+
+Los perfiles se seleccionan según el entorno que informa Paper. Al arrancar por primera vez se crea `plugins/BloodMoonPlus/dimensions.yml` sin reemplazar `bosses.yml`. Edita los pesos, nombres, salud, equipamiento, habilidades y horarios allí. Usa `/luna reload` para cargar los cambios. El calendario de jefes se planifica al comenzar la siguiente Luna.
+
+| Dimensión | Variantes nativas | Oleada 20 |
+|---|---|---|
+| Nether | Guardia del Bastión, Segador de Ceniza, Ascua Errante, Ballestero del Abismo y Colmillo de Basalto | Blazes |
+| End | Centinela del Vacío, Errante del Coro, Ácaro de Fisura, Parásito de Obsidiana y Custodio de Púrpura | Endermites |
+
+| Minuto | Nether | End |
+|---|---|---|
+| 1 | Duque del Bastión · `duque_del_bastion` | Matriarca de Fisuras · `matriarca_de_fisuras` |
+| 6 | Sol de Escoria · `sol_de_escoria` | Oráculo del Coro · `oraculo_del_coro` |
+| 12 | Soberano de Ceniza · `sire_de_ceniza` | Regente del Vacío · `regente_del_vacio` |
+
+El minuto indica desde cuándo puede salir cada jefe. Aparece en la siguiente oleada con un jugador elegible y espacio disponible. Si llegan varios jefes atrasados, se libera uno por oleada. Los seis usan las tablas de botín existentes y tienen una segunda fase. El bestiario muestra la dimensión y el identificador de cada jefe. Los perfiles dimensionales usan criaturas nativas de Paper incluso si la superficie usa MythicMobs. El modo de jefes NONE sigue desactivándolos.
+
+Para probar, inicia `/luna start` con el modo global activo. Desde el Nether usa `/luna boss duque_del_bastion TuUsuario`. En el End prueba `/luna boss regente_del_vacio TuUsuario`. Comprueba que un jefe de otra dimensión sea rechazado. Los enemigos de la Luna no deben cruzar portales ni modificar el terreno protegido.

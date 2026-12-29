@@ -252,7 +252,7 @@ public final class BloodMoonCommand implements TabExecutor {
             List<org.bukkit.World> targets = plugin.events().defaultWorlds();
             if (targets.isEmpty()) { m().send(s, "unknown-world"); return; }
             String label = targets.size() == 1 ? targets.get(0).getName() : "global";
-            if (!plugin.events().startIn(targets, dv, Math.max(1, mv))) {
+            if (!plugin.events().startIn(targets, dv, Math.max(1, mv), true)) {
                 m().send(s, "event.already-active", "world", label);
                 return;
             }

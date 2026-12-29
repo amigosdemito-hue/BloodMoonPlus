@@ -72,6 +72,7 @@ public final class EventManager {
         Difficulty originalDifficulty;
         long lastWaveMs;
         /** Número de oleadas generadas (informativo): el tamaño ya NO escala con él. */
+        boolean includeLateDimensions;
         int waveCount = 0;
         final Map<UUID, Long> waterSince = new HashMap<>();
         long lastWaterCheck;
@@ -340,6 +341,10 @@ public final class EventManager {
     /** Arranca el evento en una lista de mundos a la vez (evento global). El anuncio
      *  global se emite UNA sola vez, aunque arranquen varios mundos. */
     public boolean startIn(Collection<World> worlds, double diff, int minutes) {
+        return startIn(worlds, diff, minutes, false);
+    }
+
+    boolean startIn(Collection<World> worlds, double diff, int minutes, boolean allWorlds) {
         if (worlds == null || worlds.isEmpty()) return false;
         // /luna disable vale para TODAS las vías (horario, /luna start, interval): sin esto la
         // agenda quedaba apagada pero un arranque manual seguía lanzando el evento.
@@ -349,7 +354,9 @@ public final class EventManager {
         List<String> started = new ArrayList<>();
         for (World w : worlds) {
             if (w == null) continue;
-            if (startInternal(w, diff, now, endMs, false, started.isEmpty())) started.add(w.getName());
+            if (startInternal(w, diff, now, endMs, false, started.isEmpty(), allWorlds && globalMode)) {
+                started.add(w.getName());
+            }
         }
         if (started.isEmpty()) return false;
         // Un único aviso de Discord para todo el lote. Con varios mundos el campo Mundo dice
@@ -358,10 +365,22 @@ public final class EventManager {
         return true;
     }
 
-    private boolean startInternal(World w, double diff, long startMs, long endMs, boolean resumed, boolean announce) {
+    // Al cargar una dimensión después de /luna start se conserva la hora de fin original.
+    // Una orden manual para un solo mundo o una lista explícita nunca se expande.
+    void attachDimension(World world) {
+        if (isActive(world) || Dimension.of(world) == Dimension.SURFACE || plugin.data().isDisabled()) return;
+        long now = System.currentTimeMillis();
+        Session source = sessions.values().stream().filter(s -> s.includeLateDimensions && s.endMs > now)
+                .max(Comparator.comparingLong(s -> s.startMs)).orElse(null);
+        if (source == null) return;
+        startInternal(world, source.difficulty, source.startMs, source.endMs, false, false, true);
+    }
+
+    private boolean startInternal(World w, double diff, long startMs, long endMs, boolean resumed, boolean announce, boolean global) {
         if (w == null || sessions.containsKey(w.getName())) return false;
         diff = Math.max(0.1, Math.min(maxMult, diff));
         Session s = new Session(w, startMs, endMs, diff);
+        s.includeLateDimensions = global;
         // La primera oleada llega a firstWaveDelay segundos EXACTOS del arranque (no tras
         // firstWaveDelay + un intervalo completo como antes). Retrocedemos lastWaveMs un
         // intervalo para que el primer tick que supere el delay lance la horda de inmediato.
@@ -373,6 +392,7 @@ public final class EventManager {
         // Clave = nombre del mundo: así el evento se RETOMA tras un reinicio (resume()
         // resuelve cada clave con Bukkit.getWorld). Antes se guardaba como "global" y se perdía.
         plugin.data().saveActive(w.getName(), startMs, endMs, diff);
+        plugin.data().update(y -> y.set("active." + w.getName() + ".global", global));
 
         if (lockNight) setWorldTime(w, nightTime);
         if (clearWeather && Dimension.of(w) == Dimension.SURFACE) { w.setStorm(false); w.setThundering(false); }
@@ -698,7 +718,7 @@ public final class EventManager {
                     if (removeOnEnd) sweepWorlds.add(wn);
                     continue;
                 }
-                if (startInternal(w, a.getDouble(wn + ".difficulty", 1), a.getLong(wn + ".start", now), end, true, false)) {
+                if (startInternal(w, a.getDouble(wn + ".difficulty", 1), a.getLong(wn + ".start", now), end, true, false, a.getBoolean(wn + ".global",false))) {
                     plugin.getLogger().info("Evento retomado en '" + wn + "' (quedan " + Util.dur((end - now) / 1000) + ").");
                 }
             }
@@ -859,12 +879,12 @@ public final class EventManager {
             global.lastWaterCheck = now;
             checkWater(global, players, now);
         }
+        plugin.bosses().tickSpawns(global, now);
         double interval = Math.max(4, waveInterval / plugin.scaled(global.difficulty, "spawn-speed"));
         if (now - global.lastWaveMs >= interval * 1000) {
             global.lastWaveMs = now;
             enqueue(global, null, true);
         }
-        plugin.bosses().tickSpawns(global, now);
         // Sin oleadas no había quien consumiera la cola de jefes: spawnQueuedBosses() solo se
         // llama desde spawnWave(), así que con horde.enabled: false (o sin mobs en
         // horde.mobs) los jefes programados en bosses.yml > spawns NUNCA aparecían. Con la

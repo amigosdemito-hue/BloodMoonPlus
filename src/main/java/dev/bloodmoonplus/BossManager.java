@@ -228,12 +228,13 @@ public final class BossManager {
     /** Invoca el jefe sobre un jugador elegible al azar del mundo del evento. */
     public boolean spawn(EventManager.Session s, String bossId) {
         BossDef d = defs.get(bossId);
-        if (d == null) return false;
+        if (d == null || !belongs(bossId, s.world) || "NONE".equals(plugin.worldConfigs().get(s.world.getName()).boss().mode())) return false;
         List<Player> candidates = new ArrayList<>();
         for (Player p : s.world.getPlayers()) if (plugin.events().eligible(p, s)) candidates.add(p);
         Collections.shuffle(candidates);
         for (Player p : candidates) {
-            if (plugin.events().nearPlayer(p, d.type()) != null) return spawn(s, d, p);
+            Location site = plugin.events().nearPlayer(p, d.type());
+            if (site != null) return spawnAtSite(s.world, s.difficulty, d, p, site);
         }
         return false;
     }
@@ -268,12 +269,14 @@ public final class BossManager {
     /** Cuerpo de la invocación. 'target' puede ser null (jefe en el spawn del mundo). */
     private boolean spawn(World world, double difficulty, BossDef d, Player target) {
         if (!belongs(d.id(), world)) return false;
-        dev.bloodmoonplus.config.WorldConfig wc = plugin.worldConfigs().get(world.getName());
-        dev.bloodmoonplus.config.WorldConfig.BossConfig bossCfg = wc.boss();
         Location loc = target == null ? plugin.events().findSpawn(world.getSpawnLocation(), 3, 4)
                 : plugin.events().nearPlayer(target, d.type());
         if (loc == null || !EventManager.fits(loc, d.type())) return false;
+        return spawnAtSite(world, difficulty, d, target, loc);
+    }
 
+    private boolean spawnAtSite(World world, double difficulty, BossDef d, Player target, Location loc) {
+        var bossCfg = plugin.worldConfigs().get(world.getName()).boss();
         LivingEntity le = null;
         // El jefe de Mythic no pasa por EventManager.spawn, así que su hueco hay que sumarlo aquí.
         boolean mythicSpawned = false;

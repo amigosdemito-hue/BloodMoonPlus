@@ -125,6 +125,11 @@ public final class EventListener implements Listener {
         }
     }
 
+    @EventHandler
+    public void onWorldLoad(org.bukkit.event.world.WorldLoadEvent event) {
+        plugin.events().attachDimension(event.getWorld());
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onPortal(org.bukkit.event.entity.EntityPortalEvent e) {
         if (EventManager.isTagged(e.getEntity())) e.setCancelled(true);
