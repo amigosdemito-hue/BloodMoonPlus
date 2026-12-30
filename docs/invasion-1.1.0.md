@@ -76,6 +76,15 @@ El minuto indica desde cuándo puede salir cada jefe. Aparece en la siguiente ol
 
 Para probar, inicia `/luna start` con el modo global activo. Desde el Nether usa `/luna boss duque_del_bastion TuUsuario`. En el End prueba `/luna boss regente_del_vacio TuUsuario`. Comprueba que un jefe de otra dimensión sea rechazado. Los enemigos de la Luna no deben cruzar portales ni modificar el terreno protegido.
 
+## Reinicios y recompensas
+
+- Al reiniciar, se conservan los jefes pendientes y en espera, las muertes, las descalificaciones y la dificultad de la sesión. Una sesión guardada con una versión anterior solo puede recuperar los datos que ya existían en el archivo.
+- Si el servidor estaba en Pacífico, recupera esa dificultad al cerrar la Luna. El multiplicador de `/luna difficulty` se guarda al ejecutar el comando.
+- Durante la misma Luna, un jefe recupera su fase y el daño de cada jugador cuando se vuelve a cargar su zona. Se bloquean las transformaciones de jefes. Los jefes ya invocados se retiran al apagar el servidor.
+- `Boss.Rewards.RequirePlayerKiller` exige que un jugador cause el daño final para ejecutar los comandos. Cuenta el tirador de un proyectil. El botín propio del jefe y el premio por mayor daño se reparten por separado.
+- El historial global cuenta a cada jugador una vez aunque cambie de dimensión. El total de muertes incluye todas las muertes.
+- `%bloodmoon_drop_chance_<item>%` prioriza la tabla predeterminada de la horda y después la primera tabla que ofrece el objeto. Muestra la probabilidad base de la primera tirada a dificultad 1, sin suerte acumulada. Para mobs incluye la probabilidad de la tabla y, con una sola tirada, el consuelo. Usa `/luna chances <tabla>` para comparar tablas y consultar los porcentajes por tirada una vez superada la probabilidad base.
+
 ## Botín dimensional
 
 Cada dimensión aporta 20 objetos. El [catálogo dimensional](../src/main/resources/dimensional-loot.yml) se instala por separado. Se mantienen los 104 objetos del catálogo base y las recompensas generales por supervivencia. El plugin reconoce los perfiles anteriores de `dimensions.yml` por tipo y nombre de variante o por ID de jefe, sin sobrescribirlos.

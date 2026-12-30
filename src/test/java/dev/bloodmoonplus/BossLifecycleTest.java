@@ -6,6 +6,8 @@ import net.kyori.adventure.bossbar.BossBar;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -101,6 +103,19 @@ class BossLifecycleTest {
             assertTrue(bosses.isBoss(boss));
             verify(boss, never()).remove();
         }
+    }
+
+    @Test void finalDamageSourceTakesPrecedenceOverPreviousHit() {
+        var death = mock(EntityDeathEvent.class);
+        var source = mock(DamageSource.class);
+        var previous = mock(Player.class);
+        var shooter = mock(Player.class);
+        when(death.getDamageSource()).thenReturn(source);
+        when(death.getEntity()).thenReturn(boss);
+        when(boss.getKiller()).thenReturn(previous);
+        assertNull(BossManager.finalAttacker(death));
+        when(source.getCausingEntity()).thenReturn(shooter);
+        assertSame(shooter, BossManager.finalAttacker(death));
     }
 
     @Test void environmentalDeathDoesNotPayOrConsumeRewardOnce() {

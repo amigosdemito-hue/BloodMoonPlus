@@ -864,6 +864,12 @@ public final class BossManager {
         if (bi != null && amount > 0 && Double.isFinite(amount)) bi.damage.merge(attacker.getUniqueId(), amount, Double::sum);
     }
 
+    // getKiller puede dar crédito por un golpe anterior aunque el daño final sea ambiental.
+    // El causante incluye al tirador del proyectil y excluye el daño sin atacante.
+    static Player finalAttacker(EntityDeathEvent event) {
+        return event.getDamageSource().getCausingEntity() instanceof Player player ? player : null;
+    }
+
     public void handleDeath(LivingEntity ent, EntityDeathEvent e) {
         Instance bi = alive.remove(ent.getUniqueId());
         if (bi == null) return;
@@ -883,8 +889,9 @@ public final class BossManager {
         List<Map.Entry<UUID, Double>> top = new ArrayList<>(bi.damage.entrySet());
         top.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
         Player topPlayer = top.isEmpty() ? null : Bukkit.getPlayer(top.get(0).getKey());
-        Player credited = ent.getKiller();
-        Player killer = credited != null ? credited : topPlayer;
+        Player credited = finalAttacker(e);
+        Player killer = credited != null ? credited : ent.getKiller();
+        if (killer == null) killer = topPlayer;
 
         Location loc = ent.getLocation();
         if (bi.def.lootTable() != null) {
@@ -898,7 +905,7 @@ public final class BossManager {
         }
         if (plugin.messages().announce("bosses", true)) {
             plugin.messages().world(ent.getWorld(), "boss.killed", "boss", bi.def.name(),
-                    "player", killer != null ? killer.getName() : "?");
+                    "player", credited != null ? credited.getName() : "?");
             if (!top.isEmpty()) {
                 plugin.messages().world(ent.getWorld(), "boss.top-header");
                 for (int i = 0; i < Math.min(3, top.size()); i++) {
@@ -913,8 +920,8 @@ public final class BossManager {
             for (ItemStack it : prize) plugin.loot().giveOrDrop(topPlayer, it);
             if (!prize.isEmpty()) topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
         }
-        giveBossRewards(ent, bi, credited, topPlayer);
         if (ses != null) plugin.data().saveActive(ses);
+        giveBossRewards(ent, bi, credited, topPlayer);
     }
 
     /** Comandos de recompensa del jefe (Boss.Rewards del config por mundo).
@@ -939,6 +946,7 @@ public final class BossManager {
         if (cfg.rewardOnce() && ses != null) {
             if (ses.bossRewardGiven) return;
             ses.bossRewardGiven = true;
+            plugin.data().saveActive(ses);
         }
 
         long start = ses != null ? ses.startMs : System.currentTimeMillis();
