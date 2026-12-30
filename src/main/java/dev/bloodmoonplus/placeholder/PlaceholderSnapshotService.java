@@ -101,7 +101,9 @@ public final class PlaceholderSnapshotService {
         }
         for (String wn : defeated) {
             BossPlaceholderSnapshot prev = bossByWorld.get(wn);
-            if (prev != null) bossByWorld.put(wn, BossPlaceholderSnapshot.defeated(prev.bossName(), prev.bossType()));
+            if (prev == null) continue;
+            if (plugin.bosses().suspended(prev.bossUuid())) bossByWorld.remove(wn);
+            else bossByWorld.put(wn, BossPlaceholderSnapshot.defeated(prev.bossName(), prev.bossType()));
         }
         bossByWorld.keySet().removeIf(k -> !live.contains(k) && !aliveBosses.containsKey(k));
     }

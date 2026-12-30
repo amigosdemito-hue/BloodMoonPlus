@@ -131,17 +131,8 @@ public final class DataStore {
         }
     }
 
-    void saveActive(String world, long start, long end, double diff) {
-        lock.lock();
-        try {
-            String b = "active." + world;
-            cfg.set(b + ".start", start);
-            cfg.set(b + ".end", end);
-            cfg.set(b + ".difficulty", diff);
-            dirty = true;
-        } finally {
-            lock.unlock();
-        }
+    void saveActive(EventManager.Session session) {
+        update(y -> SessionState.write(y, session.world.getName(), session));
     }
 
     void clearActive(String world) {

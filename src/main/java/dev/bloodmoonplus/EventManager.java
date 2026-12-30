@@ -275,6 +275,16 @@ public final class EventManager {
 
     public String defaultTable() { return defaultTable; }
 
+    Set<String> mobTables() {
+        Set<String> ids = new HashSet<>();
+        ids.add(defaultTable);
+        for (var roster : rosters.values())
+            for (var mob : roster) if (mob.table() != null) ids.add(mob.table());
+        for (String id : plugin.rewards.tables.getKeys(false))
+            if (id.startsWith("end_mob_") || id.startsWith("nether_mob_")) ids.add(id);
+        return ids;
+    }
+
     /** Si true, solo el jefe de la Luna (Wither etiquetado) puede aparecer; el resto se bloquea. */
     public boolean blockWitherSpawn() { return blockWitherSpawn; }
 
@@ -384,6 +394,9 @@ public final class EventManager {
         diff = Math.max(0.1, Math.min(maxMult, diff));
         Session s = new Session(w, startMs, endMs, diff);
         s.includeLateDimensions = global;
+        boolean restored = resumed && SessionState.restore(
+                plugin.data().read(y -> y.getConfigurationSection("active." + w.getName())), s);
+        if (!restored) plugin.bosses().plan(s, resumed);
         // La primera oleada llega a firstWaveDelay segundos EXACTOS del arranque (no tras
         // firstWaveDelay + un intervalo completo como antes). Retrocedemos lastWaveMs un
         // intervalo para que el primer tick que supere el delay lance la horda de inmediato.
@@ -392,11 +405,6 @@ public final class EventManager {
         sessions.put(w.getName(), s);
         // Evento nuevo en este mundo: lo que quedara apuntado para barrer ya no se toca.
         sweepWorlds.remove(w.getName());
-        // Clave = nombre del mundo: así el evento se RETOMA tras un reinicio (resume()
-        // resuelve cada clave con Bukkit.getWorld). Antes se guardaba como "global" y se perdía.
-        plugin.data().saveActive(w.getName(), startMs, endMs, diff);
-        plugin.data().update(y -> y.set("active." + w.getName() + ".global", global));
-
         if (lockNight) setWorldTime(w, nightTime);
         if (clearWeather && Dimension.of(w) == Dimension.SURFACE) { w.setStorm(false); w.setThundering(false); }
 
@@ -406,6 +414,8 @@ public final class EventManager {
             w.setDifficulty(Difficulty.EASY);
             plugin.getLogger().info("Dificultad de '" + w.getName() + "' subida a EASY durante el evento (estaba en Pacífico).");
         }
+
+        plugin.data().saveActive(s);
 
         // La protección se aplica a las entidades del evento sin modificar gamerules.
 
@@ -446,7 +456,6 @@ public final class EventManager {
                 if (wc.dyingLossesExperience()) plugin.messages().send(p, "dying-results-xp-loss");
             }
         }
-        plugin.bosses().plan(s, resumed);
         return true;
     }
 
@@ -480,24 +489,19 @@ public final class EventManager {
     }
 
     private void recordHistory(List<Session> group) {
-        long durationSec = 0, deaths = 0, uniqueDeaths = 0, participants = 0, survivorsCount = 0;
+        long durationSec = 0;
+        var totals = SessionState.totals(group);
         String bossName = "", bossType = "NONE";
         for (Session s : group) {
             durationSec = Math.max(durationSec, Math.max(0, (s.endMs - s.startMs) / 1000));
-            // Muertes de JUGADORES. Antes se sumaban los kills de mobs (s.kills), que es otra cosa.
-            deaths += s.deathCount;
-            uniqueDeaths += s.died.size();
-            participants += s.participants.size();
-            // Supervivientes exactos: participantes que nunca murieron (nunca negativo).
-            survivorsCount += s.survivors();
             if (s.lastBossName != null && !s.lastBossName.isEmpty()) {
                 bossName = s.lastBossName;
                 bossType = s.lastBossType;
             }
         }
         String world = group.size() == 1 ? group.get(0).world.getName() : "global";
-        plugin.stats().recordEventCompleted(world, durationSec, deaths, uniqueDeaths,
-                participants, survivorsCount, bossName, bossType);
+        plugin.stats().recordEventCompleted(world, durationSec, totals.deaths(), totals.uniqueDeaths(),
+                totals.participants(), totals.survivors(), bossName, bossType);
     }
 
     private void stopOne(Session s, boolean natural) {
@@ -570,10 +574,10 @@ public final class EventManager {
     }
 
     /** Pasada de limpieza de un mundo ya terminado; si arrancó un evento nuevo, no toca nada. */
-    private void sweep(String worldName) {
+    void sweep(String worldName) {
         World w = Bukkit.getWorld(worldName);
         if (w == null || session(w) != null || !removeOnEnd) return;
-        plugin.bosses().removeAll(worldName);
+        // Una orden /luna boss posterior al cierre puede haber creado un jefe nuevo.
         removeTagged(w);
         // Segunda y tercera pasada: en esos segundos caen los últimos esbirros y el loot cruza
         // el umbral de edad, así que el mundo queda limpio de verdad.
@@ -715,6 +719,7 @@ public final class EventManager {
                 World w = Bukkit.getWorld(wn);
                 long end = a.getLong(wn + ".end");
                 if (disabled || w == null || end <= now) {
+                    restoreOriginal(w, SessionState.original(a.getConfigurationSection(wn)));
                     plugin.data().clearActive(wn);
                     // Evento que caducó mientras el servidor estaba apagado: sus mobs siguen
                     // guardados en chunks que se cargarán más tarde, así que hay que barrerlos.
@@ -740,6 +745,8 @@ public final class EventManager {
     /** Apagado del servidor: limpia mobs y barras pero conserva el estado en data.yml para retomar. */
     public void shutdown() {
         for (Session s : new ArrayList<>(sessions.values())) {
+            plugin.data().saveActive(s);
+            restoreDifficulty(s.world, s);
             for (Player p : Bukkit.getOnlinePlayers()) p.hideBossBar(s.bar);
             plugin.bosses().removeAll(s.world);
             removeTagged(s.world);
@@ -749,9 +756,11 @@ public final class EventManager {
 
     /** Restaura la dificultad original del mundo si fue forzada por el evento. */
     private void restoreDifficulty(World w, Session s) {
-        if (s.originalDifficulty != null && w.getDifficulty() != s.originalDifficulty) {
-            w.setDifficulty(s.originalDifficulty);
-        }
+        restoreOriginal(w, s.originalDifficulty);
+    }
+
+    static void restoreOriginal(World w, Difficulty original) {
+        if (w != null && original != null && w.getDifficulty() == Difficulty.EASY) w.setDifficulty(original);
     }
 
     // ------------------------------------------------------------------ tick
@@ -808,7 +817,7 @@ public final class EventManager {
         // de data.yml (retomar tras reiniciar) sigan siendo coherentes.
         if (now >= global.endMs && plugin.worldConfigs().get(w.getName()).permanentBloodMoon()) {
             global.endMs = now + 60_000L;
-            plugin.data().saveActive(w.getName(), global.startMs, global.endMs, global.difficulty);
+            plugin.data().saveActive(global);
         }
 
         // Una sola copia de la lista por tick: antes se pedía 6 veces (participantes, tres
@@ -1043,15 +1052,27 @@ public final class EventManager {
             if (plugin.bosses().spawn(s, id)) spawned = true;
             else s.dueBosses.add(id);
         }
+        plugin.data().saveActive(s);
     }
 
     private final Deque<Batch> queue = new ArrayDeque<>();
-    private static final class Batch {
+    static final class Batch {
         final Session session;
         final UUID player;
         final int phase;
         int remaining;
         boolean started;
+        private boolean groundStarted;
+
+        boolean canIntercept(boolean noGround) {
+            return !started && (phase != 10 || remaining > 1 || noGround);
+        }
+
+        boolean firstGround() {
+            boolean first = !groundStarted;
+            groundStarted = true;
+            return first;
+        }
         Location center;
         final Deque<CloseHorde.Spot> sites = new ArrayDeque<>();
 
@@ -1152,7 +1173,7 @@ public final class EventManager {
             b.sites.addAll(nearbySites(here, wet(p)));
         }
         int made = 0;
-        if (!b.started && plugin.getConfig().getBoolean("invasion.anti-shelter", true)
+        if (b.canIntercept(b.sites.isEmpty()) && plugin.getConfig().getBoolean("invasion.anti-shelter", true)
                 && plugin.mutations.intercept(p, s, b.sites.isEmpty())) {
             b.started = true;
             b.remaining--;
@@ -1176,7 +1197,7 @@ public final class EventManager {
             LivingEntity mob = spawn(loc, d.type(), d.health(), d.damage(), d.speed(), d.display(),
                     d.equipment(), d.equipChance(), s.difficulty, d.table(), p);
             if (mob == null) continue;
-            plugin.mutations.apply(mob, s, b.phase, !b.started);
+            plugin.mutations.apply(mob, s, b.phase, b.firstGround());
             b.remaining--;
             made++;
             if (!b.started) {
@@ -1539,7 +1560,7 @@ public final class EventManager {
         int n = 0;
         Set<UUID> owners = new HashSet<>();
         for (LivingEntity le : w.getLivingEntities()) {
-            if (!isTagged(le)) continue;
+            if (!isTagged(le) || plugin.bosses().isBoss(le)) continue;
             UUID owner = ownerOf(le);
             if (owner != null) owners.add(owner);
             le.remove();

@@ -34,6 +34,7 @@ public final class LootManager {
     private final BloodMoonPlus plugin;
     private final Map<String, Rarity> rarities = new LinkedHashMap<>();
     private final Map<String, Table> tables = new LinkedHashMap<>();
+    private volatile Map<String, String> dropChances = Map.of();
     /** Tablas inexistentes ya avisadas (evita spamar la consola cada kill). */
     private final Set<String> unknownReported = new HashSet<>();
 
@@ -212,6 +213,13 @@ public final class LootManager {
     /** Un item común de la tabla, ignorando tiradas y drop-chance. Es el mínimo que suelta cada
      *  kill: materiales de la rareza más baja definida en loot.yml. */
     private ItemStack consolation(Table t, String owner) {
+        Entry best = consolationEntry(t);
+        if (best == null) return null;
+        var def = plugin.items().get(best.item());
+        return plugin.items().create(def, Math.max(1, Util.between(best.amount())), owner);
+    }
+
+    private Entry consolationEntry(Table t) {
         Entry best = null;
         int bestRank = Integer.MAX_VALUE;
         for (Entry e : t.effective) {
@@ -222,9 +230,7 @@ public final class LootManager {
             if (rank < 0) rank = Integer.MAX_VALUE - 1;
             if (rank < bestRank) { bestRank = rank; best = e; }
         }
-        if (best == null) return null;
-        ItemFactory.ItemDef d = plugin.items().get(best.item());
-        return d == null ? null : plugin.items().create(d, Math.max(1, Util.between(best.amount())), owner);
+        return best;
     }
 
     private ItemStack rollOnce(Table t, Player player, double diff, String owner, Set<String> given) {
@@ -360,9 +366,12 @@ public final class LootManager {
 
     /** Una tirada a dificultad 1, sin suerte acumulada. El garantizado va aparte. */
     Map<String, Double> baseOdds(Table t) {
-        Map<String, Double> odds = new LinkedHashMap<>();
         var groups = grouped(t);
-        var weights = baseWeights(t, groups.keySet());
+        return baseOdds(t, groups, baseWeights(t, groups.keySet()));
+    }
+
+    static Map<String, Double> baseOdds(Table t, Map<String, List<Entry>> groups, Map<String, Double> weights) {
+        Map<String, Double> odds = new LinkedHashMap<>();
         double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
         for (var weight : weights.entrySet()) {
             var entries = groups.get(weight.getKey());
@@ -376,6 +385,39 @@ public final class LootManager {
         return odds;
     }
 
+    // Solo las tablas de mobs pasan por la puerta de probabilidad de roll().
+    // En la horda normal hay una tirada y, si falla, se entrega el consuelo.
+    static void applyMobChance(Table table, Map<String, Double> odds, Entry consolation) {
+        double gate = table.dropChance;
+        odds.replaceAll((id, chance) -> chance * gate);
+        if (gate > 0 && table.rolls[0] == 1 && table.rolls[1] == 1
+                && table.guaranteed.isEmpty() && consolation != null) {
+            double miss = Math.max(0, 1 - odds.values().stream().mapToDouble(Double::doubleValue).sum());
+            odds.merge(consolation.item(), miss, Double::sum);
+        }
+        for (Entry entry : table.guaranteed) odds.put(entry.item(), 1.0);
+    }
+
+    /** PAPI puede consultar en asíncrono. Publicar un índice inmutable tras cargar los objetos. */
+    void indexChances() {
+        Map<String, String> index = new HashMap<>();
+        Set<String> mobTables = plugin.events().mobTables();
+        Set<String> ordered = new LinkedHashSet<>();
+        ordered.add(plugin.events().defaultTable());
+        ordered.addAll(tables.keySet());
+        for (String id : ordered) {
+            Table table = tables.get(id);
+            if (table == null) continue;
+            var odds = baseOdds(table);
+            if (mobTables.contains(id)) applyMobChance(table, odds, consolationEntry(table));
+            odds.forEach((item, value) -> index.putIfAbsent(item,
+                    value == 1 ? "100%" : value > 0 && value < .00005 ? "<0.01%" : pct(value)));
+        }
+        dropChances = Map.copyOf(index);
+    }
+
+    String dropChance(String id) { return dropChances.getOrDefault(id, "?"); }
+
     void showRewards(Player viewer, String label, String id) {
         Table t = tables.get(id);
         if (t == null || !plugin.rewards.tables.contains(id)) return;
@@ -388,7 +430,7 @@ public final class LootManager {
     }
 
     /** Porcentajes reales de una tabla a dificultad 1 (para /luna chances). Muestra la
-     *  probabilidad FINAL de cada item (rareza x peso x drop-chance) y el pity actual del
+     *  probabilidad condicional de cada item (rareza x peso x drop-chance) y el pity actual del
      *  jugador que ejecuta el comando en esa tabla. */
     public List<String> describe(String id, Player viewer) {
         Table t = tables.get(id);
@@ -444,7 +486,7 @@ public final class LootManager {
             }
             lines.add("<gray>Tu pity en esta tabla: " + (pity.length() == 0 ? "<white>0" : pity.toString()));
         }
-        lines.add("<dark_gray>El % de cada item ya incluye su drop-chance propio; el sorteo de rareza va antes.");
+        lines.add("<dark_gray>Por tirada tras superar la probabilidad base, antes de la suerte y el consuelo.");
         return lines;
     }
 

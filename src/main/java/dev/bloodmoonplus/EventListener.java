@@ -21,6 +21,8 @@ import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
@@ -104,7 +106,12 @@ public final class EventListener implements Listener {
      * mob del evento: ni entraba en /luna stop ni lo borraba el final de la Luna de Sangre.
      * Aquí se le devuelve la marca, la vida escalada y el nombre.
      */
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void protectBossForm(EntityTransformEvent e) {
+        if (plugin.bosses().isBoss(e.getEntity())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTransform(EntityTransformEvent e) {
         if (!(e.getEntity() instanceof LivingEntity from) || !EventManager.isTagged(from)) return;
         for (Entity out : e.getTransformedEntities()) {
@@ -119,6 +126,18 @@ public final class EventListener implements Listener {
      * terminado se borra lo etiquetado; un jefe invocado a mano se respeta, porque lo gestiona
      * BossManager.
      */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntitiesUnload(EntitiesUnloadEvent event) {
+        for (Entity entity : event.getEntities()) plugin.bosses().suspend(entity.getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntitiesLoad(EntitiesLoadEvent event) {
+        for (Entity entity : event.getEntities()) {
+            if (entity instanceof LivingEntity) plugin.bosses().loaded(entity);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onChunkLoad(ChunkLoadEvent e) {
         if (!plugin.events().needsSweep(e.getWorld())) return;
@@ -280,6 +299,7 @@ public final class EventListener implements Listener {
             s.died.add(e.getEntity().getUniqueId());
             // Contador de MUERTES de jugadores para el histórico (s.kills son kills de mobs).
             s.deathCount++;
+            plugin.data().saveActive(s);
             // Reglas por mundo (WorldConfig): perder inventario / experiencia al morir.
             var wc = plugin.worldConfigs().get(e.getEntity().getWorld().getName());
             if (wc.dyingLossesInventory()) e.getDrops().clear();
@@ -349,7 +369,8 @@ public final class EventListener implements Listener {
         if (s != null) {
             s.dead.remove(e.getPlayer().getUniqueId());
             s.activity.leave(e.getPlayer().getUniqueId());
-            s.participants.remove(e.getPlayer().getUniqueId());
+            // El histórico mantiene al participante aunque se desconecte.
+            s.joinedAtMs.remove(e.getPlayer().getUniqueId());
         }
     }
 }

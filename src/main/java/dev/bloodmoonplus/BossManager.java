@@ -67,6 +67,7 @@ public final class BossManager {
         final long[] nextUse;
         /** Segunda fase: se activa una sola vez al bajar de enrage-at de vida. */
         boolean enraged = false;
+        boolean unloaded;
 
         Instance(UUID id, BossDef def, double diff, World world, boolean fromMythic) {
             this.id = id;
@@ -196,6 +197,31 @@ public final class BossManager {
     public Set<String> ids() { return defs.keySet(); }
 
     public boolean isBoss(Entity e) { return alive.containsKey(e.getUniqueId()); }
+    void track(Instance boss) { alive.put(boss.id, boss); }
+
+    // Los UUID y el registro de daño sobreviven a una descarga de entidades.
+    void suspend(UUID id) {
+        Instance bi = alive.get(id);
+        if (bi != null) {
+            bi.unloaded = true;
+            hideBar(bi);
+        }
+    }
+
+    void loaded(Entity entity) {
+        Instance bi = alive.get(entity.getUniqueId());
+        if (bi != null) {
+            bi.unloaded = false;
+        } else if (entity.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) {
+            // Terminó la Luna o /luna killmobs retiró el jefe mientras su zona estaba descargada.
+            entity.remove();
+        }
+    }
+
+    public boolean suspended(UUID id) {
+        Instance bi = alive.get(id);
+        return bi != null && bi.unloaded;
+    }
 
     // ------------------------------------------------------------------ programación
 
@@ -377,7 +403,7 @@ public final class BossManager {
         le.addScoreboardTag(EventManager.HORDE_TAG);
         // El jefe no ocupa el pozo ni el techo de 40 (tiene su cupo propio y prioritario), así que
         // no suma nada aquí: solo sus esbirros, que nacen por spawnMinion.
-        alive.put(le.getUniqueId(), new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
+        track(new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
         return true;
     }
 
@@ -387,6 +413,7 @@ public final class BossManager {
         long now = System.currentTimeMillis();
         for (Iterator<Instance> it = alive.values().iterator(); it.hasNext(); ) {
             Instance bi = it.next();
+            if (bi.unloaded) continue;
             Entity ent = Bukkit.getEntity(bi.id);
             if (!(ent instanceof LivingEntity le) || le.isDead() || !le.isValid()) {
                 hideBar(bi);
@@ -856,7 +883,8 @@ public final class BossManager {
         List<Map.Entry<UUID, Double>> top = new ArrayList<>(bi.damage.entrySet());
         top.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
         Player topPlayer = top.isEmpty() ? null : Bukkit.getPlayer(top.get(0).getKey());
-        Player killer = ent.getKiller() != null ? ent.getKiller() : topPlayer;
+        Player credited = ent.getKiller();
+        Player killer = credited != null ? credited : topPlayer;
 
         Location loc = ent.getLocation();
         if (bi.def.lootTable() != null) {
@@ -885,16 +913,18 @@ public final class BossManager {
             for (ItemStack it : prize) plugin.loot().giveOrDrop(topPlayer, it);
             if (!prize.isEmpty()) topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
         }
-        giveBossRewards(ent, bi, killer, topPlayer);
+        giveBossRewards(ent, bi, credited, topPlayer);
+        if (ses != null) plugin.data().saveActive(ses);
     }
 
     /** Comandos de recompensa del jefe (Boss.Rewards del config por mundo).
      *  Antes esa sección se leía pero nunca se ejecutaba: la documentación prometía
      *  comandos al matar al jefe y no pasaba nada. */
-    private void giveBossRewards(LivingEntity boss, Instance bi, Player killer, Player topPlayer) {
+    void giveBossRewards(LivingEntity boss, Instance bi, Player credited, Player topPlayer) {
         var cfg = plugin.worldConfigs().get(bi.world.getName()).boss();
         if (!cfg.rewardsEnabled() || cfg.rewardCommands().isEmpty()) return;
-        if (cfg.requirePlayerKiller() && killer == null) return;
+        if (cfg.requirePlayerKiller() && credited == null) return;
+        Player killer = credited != null ? credited : topPlayer;
 
         List<Player> targets = new ArrayList<>();
         switch (String.valueOf(cfg.rewardsMode()).toUpperCase(Locale.ROOT)) {
@@ -919,7 +949,7 @@ public final class BossManager {
                 ses != null ? ses.deathCount : 0,
                 ses != null ? ses.survivors() : 0,
                 bi.def.name(), bi.def.type().name(),
-                killer != null ? killer.getName() : "", killer != null ? killer.getUniqueId() : null,
+                credited != null ? credited.getName() : "", credited != null ? credited.getUniqueId() : null,
                 bi.world.getName(), boss.getX(), boss.getY(), boss.getZ(),
                 boss.getHealth(), Util.maxHealth(boss));
 
@@ -971,6 +1001,7 @@ public final class BossManager {
     public java.util.Map<String, dev.bloodmoonplus.placeholder.BossPlaceholderSnapshot> aliveSnapshots() {
         java.util.Map<String, dev.bloodmoonplus.placeholder.BossPlaceholderSnapshot> out = new java.util.LinkedHashMap<>();
         for (Instance bi : alive.values()) {
+            if (bi.unloaded) continue;
             String wn = bi.world.getName();
             if (out.containsKey(wn)) continue;
             var snap = snapshot(bi);

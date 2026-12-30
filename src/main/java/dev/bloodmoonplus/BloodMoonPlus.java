@@ -155,6 +155,7 @@ public final class BloodMoonPlus extends JavaPlugin {
         }
         bosses.reload();
         events.reload();
+        loot.indexChances();
         schedule.reload();
         discord.reload();
     }
