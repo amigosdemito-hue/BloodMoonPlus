@@ -113,7 +113,11 @@ class ResourceYamlTest {
      *  que el lore solo lleva una frase corta y la línea de encantamientos insignia. */
     @Test
     void loreStaysNarrow() {
-        YamlConfiguration items = YamlConfiguration.loadConfiguration(res("items.yml"));
+        loreStaysNarrow(YamlConfiguration.loadConfiguration(res("items.yml")));
+        loreStaysNarrow(YamlConfiguration.loadConfiguration(res("dimensional-loot.yml")));
+    }
+
+    private void loreStaysNarrow(YamlConfiguration items) {
         List<String> wide = new ArrayList<>();
         for (String id : items.getConfigurationSection("items").getKeys(false)) {
             List<String> lore = items.getStringList("items." + id + ".lore");
@@ -252,7 +256,11 @@ class ResourceYamlTest {
 
     @Test
     void noEnchantmentExceedsItsRealMaxLevel() {
-        YamlConfiguration items = YamlConfiguration.loadConfiguration(res("items.yml"));
+        noEnchantmentExceedsItsRealMaxLevel(YamlConfiguration.loadConfiguration(res("items.yml")));
+        noEnchantmentExceedsItsRealMaxLevel(YamlConfiguration.loadConfiguration(res("dimensional-loot.yml")));
+    }
+
+    private void noEnchantmentExceedsItsRealMaxLevel(YamlConfiguration items) {
         List<String> over = new ArrayList<>();
         List<String> unknown = new ArrayList<>();
         for (String id : items.getConfigurationSection("items").getKeys(false)) {

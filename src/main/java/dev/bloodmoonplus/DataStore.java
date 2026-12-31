@@ -5,6 +5,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -30,15 +33,34 @@ public final class DataStore {
         this.cfg = YamlConfiguration.loadConfiguration(file);
     }
 
-    void saveNow() {
+    // Cambios de progreso en el hilo del servidor, mismo guardado diferido que el pity.
+    <T> T read(java.util.function.Function<YamlConfiguration, T> action) {
+        lock.lock();
+        try { return action.apply(cfg); } finally { lock.unlock(); }
+    }
+
+    void update(java.util.function.Consumer<YamlConfiguration> action) {
+        lock.lock();
+        try { dirty = true; action.accept(cfg); } finally { lock.unlock(); }
+    }
+
+    boolean saveNow() {
         lock.lock();
         try {
             try {
-                cfg.save(file);
+                var tmp = file.toPath().resolveSibling("data.yml.tmp");
+                cfg.save(tmp.toFile());
+                try {
+                    Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ex) {
+                    Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
             } catch (IOException e) {
                 plugin.getLogger().warning("No se pudo guardar data.yml: " + e.getMessage());
+                return false;
             }
             dirty = false;
+            return true;
         } finally {
             lock.unlock();
         }
@@ -109,17 +131,8 @@ public final class DataStore {
         }
     }
 
-    void saveActive(String world, long start, long end, double diff) {
-        lock.lock();
-        try {
-            String b = "active." + world;
-            cfg.set(b + ".start", start);
-            cfg.set(b + ".end", end);
-            cfg.set(b + ".difficulty", diff);
-            dirty = true;
-        } finally {
-            lock.unlock();
-        }
+    void saveActive(EventManager.Session session) {
+        update(y -> SessionState.write(y, session.world.getName(), session));
     }
 
     void clearActive(String world) {

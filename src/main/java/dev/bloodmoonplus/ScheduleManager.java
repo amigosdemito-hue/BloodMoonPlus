@@ -11,7 +11,7 @@ import java.time.format.TextStyle;
 import java.util.*;
 
 /**
- * Programación de eventos en 2 modos:
+ * Programación semanal, por intervalo o una tirada por noche de Minecraft.
  *
  * 1. "interval" — Cada N horas reales (ej. cada 72h = cada 3 días reales).
  *    Config: schedule.interval-hours: 72
@@ -23,7 +23,7 @@ import java.util.*;
  */
 public final class ScheduleManager {
 
-    public enum Mode { INTERVAL, WEEKLY }
+    public enum Mode { INTERVAL, WEEKLY, RANDOM_NIGHT }
 
     public record Slot(DayOfWeek day, LocalTime time, double difficulty, int duration, List<String> worlds) {}
 
@@ -67,6 +67,7 @@ public final class ScheduleManager {
         String modeStr = c.getString("schedule.mode", "weekly").toLowerCase(Locale.ROOT);
         switch (modeStr) {
             case "interval", "horas", "hours" -> mode = Mode.INTERVAL;
+            case "random-night" -> { mode = Mode.RANDOM_NIGHT; return; }
             default -> mode = Mode.WEEKLY;
         }
 
@@ -148,10 +149,32 @@ public final class ScheduleManager {
         // Discord) de eventos que no van a ocurrir.
         if (plugin.data().isDisabled()) return;
         if (mode == Mode.INTERVAL) { tickInterval(); return; }
+        if (mode == Mode.RANDOM_NIGHT) { randomNight(); return; }
         tickWeekly();
     }
 
-    /** Modo weekly: horarios fijos por día de la semana. */
+    private void randomNight() {
+        var c = plugin.getConfig();
+        var worlds = resolveWorlds(List.of());
+        // En modo global se usa un único reloj para no multiplicar la probabilidad.
+        for (World w : worlds) {
+            if (w.getEnvironment() != World.Environment.NORMAL) continue;
+            if (!plugin.events().isActive(w) && InvasionRules.night(w.getTime())) {
+                long day = w.getFullTime() / 24000L;
+                String key = "night-roll." + w.getUID();
+                if (plugin.data().read(y -> y.getLong(key, -1)) != day) {
+                    plugin.data().update(y -> y.set(key, day));
+                    if (Math.random() < c.getDouble("invasion.night-chance", .2)) {
+                        var targets = startable(plugin.events().isGlobalMode() ? worlds : List.of(w));
+                        plugin.events().startIn(targets, c.getDouble("difficulty.default", 1),
+                                c.getInt("event.duration-minutes", 20), true);
+                    }
+                }
+            }
+            if (plugin.events().isGlobalMode()) break;
+        }
+    }
+
     private void tickWeekly() {
         if (slots.isEmpty()) return;
         ZonedDateTime now = ZonedDateTime.now(zone);
@@ -254,15 +277,18 @@ public final class ScheduleManager {
      *  Con nadie online TODOS los mundos quedan vacíos y el evento no se dispara. */
     private List<World> startable(List<World> worlds) {
         List<World> out = new ArrayList<>();
-        for (World w : worlds) {
-            if (plugin.events().isActive(w)) continue;
-            if (skipEmpty && w.getPlayers().isEmpty()) {
-                plugin.getLogger().info("Evento omitido en '" + w.getName() + "': no hay jugadores.");
-                continue;
-            }
-            out.add(w);
-        }
+        for (World w : worlds) if (!plugin.events().isActive(w)) out.add(w);
+        boolean populated = out.stream().anyMatch(w -> !w.getPlayers().isEmpty());
+        out.removeIf(w -> !includeWorld(skipEmpty, plugin.events().isGlobalMode(), populated,
+                !w.getPlayers().isEmpty(), Dimension.of(w)));
         return out;
+    }
+
+    // Con jugadores en el grupo, las dimensiones reciben la misma ventana aunque el portal
+    // esté vacío. Con el servidor vacío se respeta skip-if-no-players.
+    static boolean includeWorld(boolean skipEmpty, boolean global, boolean populated,
+                                boolean occupied, Dimension dimension) {
+        return !skipEmpty || occupied || (global && populated && dimension != Dimension.SURFACE);
     }
 
     /** Próximo evento para el aviso de Discord: el texto formateado y su hora exacta, que el
@@ -291,7 +317,7 @@ public final class ScheduleManager {
 
         List<World> targets = startable(resolveWorlds(List.of()));
         if (targets.isEmpty()) return;
-        if (plugin.events().startIn(targets, defDiff, Math.max(1, defDur))) {
+        if (plugin.events().startIn(targets, defDiff, Math.max(1, defDur), true)) {
             plugin.getLogger().info("Evento interval disparado globalmente en " + targets.size()
                     + " mundo(s) (cada " + intervalHours + "h)");
         }
@@ -299,7 +325,7 @@ public final class ScheduleManager {
 
     private void fire(Slot slot) {
         List<World> targets = startable(resolveWorlds(slot.worlds()));
-        if (!targets.isEmpty()) plugin.events().startIn(targets, slot.difficulty(), slot.duration());
+        if (!targets.isEmpty()) plugin.events().startIn(targets, slot.difficulty(), slot.duration(), slot.worlds().isEmpty());
     }
 
     private void warn(Slot slot, int minutes, ZonedDateTime at) {
@@ -314,6 +340,7 @@ public final class ScheduleManager {
     // ------------------------------------------------------------------ consulta
 
     public List<Upcoming> upcoming(int limit) {
+        if (mode == Mode.RANDOM_NIGHT) return List.of();
         ZonedDateTime now = ZonedDateTime.now(zone);
         List<Upcoming> out = new ArrayList<>();
 

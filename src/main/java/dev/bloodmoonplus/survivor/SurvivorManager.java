@@ -48,7 +48,8 @@ public final class SurvivorManager {
             // (no hay motor async para pagarles), así que se omiten siempre. Las dos ramas
             // consultaban una opción y hacían lo mismo: eran código muerto.
             if (p == null || !p.isOnline()) continue;
-            if (!p.getWorld().equals(s.world)) continue;
+            if (!p.getWorld().equals(s.world) || s.idle(id)) continue;
+            if (p.getGameMode() != org.bukkit.GameMode.SURVIVAL && p.getGameMode() != org.bukkit.GameMode.ADVENTURE) continue;
             if (policy.disqualifyOnDeath() && s.died.contains(id)) {
                 // Estas dos traducciones existían pero no se enviaban nunca: el jugador se
                 // quedaba sin recompensa y sin saber por qué.

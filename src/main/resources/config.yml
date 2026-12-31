@@ -1,14 +1,11 @@
 # ============================================================
 #  BloodMoonPlus - configuración principal
 #
-#  ACTUALIZACIONES: este archivo NO se sobrescribe al actualizar el plugin. Al
-#  arrancar se AÑADEN las claves nuevas de esta versión (cleanup, items,
-#  discord… con sus comentarios) al final de su sección, y antes se guarda un
-#  config.yml.pre-vN.bak. Tus valores, tus comentarios y tus claves propias no
-#  se tocan nunca. `config-version` marca la versión del archivo: con el mismo
-#  número o mayor no se añade nada (súbelo a mano si quieres congelarlo).
+#  Al actualizar se guarda una copia config.yml.pre-vN.bak, se añaden claves,
+#  se migran valores predeterminados y se retiran los límites obsoletos.
+#  Si config-version ya está al día, se conserva el archivo sin cambios.
 # ============================================================
-config-version: 4
+config-version: 7
 
 # Mundos donde ocurre el evento (si un horario no define los suyos).
 worlds:
@@ -57,7 +54,7 @@ worlds:
 # ------------------------------------------------------------
 schedule:
   enabled: true
-  mode: weekly                   # weekly | interval
+  mode: weekly                   # weekly | interval | random-night
   timezone: "America/Mexico_City"
   interval-hours: 72            # solo para modo interval
   grace-seconds: 180            # si el servidor estaba apagado a la hora exacta, aún se dispara dentro de este margen
@@ -117,7 +114,7 @@ event:
   first-wave-delay-seconds: 3   # segundos exactos del arranque a la primera horda
   remove-mobs-on-end: true
   force-difficulty: true           # sube la dificultad del mundo a EASY si está en Pacífico (necesario para spawnear mobs); se restaura al terminar
-  protect-terrain: true            # las explosiones de mobs (creepers, etc.) NO rompen bloques; el jefe de la Luna SÍ los rompe (como el Wither vanilla)
+  protect-terrain: true            # las explosiones de mobs (creepers, etc.) NO rompen bloques (incluye jefes)
   block-wither-spawn: true        # bloquea el spawn de CUALQUIER Wither excepto el jefe de la Luna (tag bloodmoon_boss); desactívalo si quieres Withers normales
   reward-on-stop: false         # dar recompensa a supervivientes si se detiene con /luna stop
   commands-on-start: []         # consola; {world}
@@ -177,7 +174,7 @@ difficulty:
     health: 1.0          # vida de los mobs
     damage: 1.0          # daño de los mobs
     speed: 0.1           # velocidad
-    horde-size: 1.0      # tamaño de la oleada (limitado por horde.wave-max-size)
+    horde-size: 1.0      # refuerzos de SUMMON (hasta 15 por invocación)
     spawn-speed: 0.5     # frecuencia de oleadas
     loot-chance: 0.25    # probabilidad base de que un mob suelte loot
     rarity-luck: 0.5     # sube el peso de las rarezas marcadas luck-affected
@@ -187,22 +184,17 @@ difficulty:
 # ------------------------------------------------------------
 horde:
   enabled: true
-  interval-seconds: 30         # cada cuánto cae una horda (30 s = una horda, se espera, y otra)
-  base-size: 10                # mobs por horda y por jugador. El tamaño NO crece con cada oleada:
-                               # cada 30 s cae otra horda de 10 (antes 5, 10, 15... hasta 30)
-  wave-max-size: 10            # tope del tamaño de una horda (con base-size 10 queda fijo en 10)
-  max-alive-total: 1000        # Techo del servidor: horda + esbirros, todos los mundos
-  min-per-player-wave: 2       # Suelo garantizado: cada jugador elegible recibe SIEMPRE al menos
-                               # estos mobs por oleada, aunque el pozo o su techo ya estén llenos.
-                               # Salta ambos topes a propósito: Así una oleada nunca cae vacía, ni
-                               # para jugadores de Bedrock. Súbelo si quieres hordas mínimas mayores.
-  max-alive-per-player: 40     # Techo por jugador: mobs y esbirros de jefe
-                               # Los JEFES no cuentan en ninguno de los dos: tienen su cupo propio
-                               # y prioritario, así que nunca se quedan sin invocar ni te llevan
-                               # por encima de 40. Los esbirros que invocan SÍ van dentro de los 40.
-                               # Los 40 vivos se alcanzan acumulando hordas de 10 (10, 20, 30, 40)
-                               # y las oleadas siguen cayendo aunque haya un jefe vivo.
-  spawn-distance: { min: 14, max: 28 }
+  interval-seconds: 18
+  base-size: 5                 # Cada oleada personal que genera mobs suma 2 a la siguiente.
+  wave-max-size: 15            # Máximo 15 por jugador y oleada.
+  max-alive-per-player: 50     # Incluye refuerzos de los jefes.
+  max-alive-per-group-member: 35
+  group-radius: 12             # Mismo equipo de /team y mundo, distancia 3D en bloques.
+  group-combat-seconds: 20     # Ambos deben haber dañado criaturas de la Luna recientemente.
+  spawn-distance: { min: 3, max: 4 } # Máximo 4 en 3D. Al nadar se admite orilla desde 1.5.
+  water-lightning:
+    interval-seconds: 3        # Espera inicial y entre rayos sin orilla seca.
+    damage: 12                 # Daño base por impacto. 0 desactiva el castigo.
   require-armor:               # solo caen hordas en jugadores con armadura mínima
     enabled: false
     min-pieces: 4
@@ -301,3 +293,24 @@ loot:
   require-player-kill: true
   keep-vanilla-drops: false
   glow-rarities: [LEGENDARIO, MITICO]   # items que brillan e ignoran lava/explosiones al caer
+
+# Invasión Carmesí. La agenda aleatoria requiere schedule.mode: random-night.
+invasion:
+  night-chance: 0.20
+  spawns-per-tick: 16
+  particles-min-tps: 18
+  orphan-seconds: 45
+  afk-seconds: 180
+  special-waves: true
+  cycle-growth: 0.10
+  max-growth: 0.50
+  mutation-chance: 0.20
+  anti-shelter: true
+  supplies-every-waves: 5
+  personal-kills: 25
+  global-kills: 150
+  streak-min-seconds: 120
+  shop:
+    hunger: 90
+    execution: 120
+    apple: 15

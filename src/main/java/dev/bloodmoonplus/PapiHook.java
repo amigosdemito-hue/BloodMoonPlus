@@ -161,7 +161,7 @@ public final class PapiHook extends PlaceholderExpansion {
             // ==================== PLUS únicos ====================
             case "drop", "drop_chance" -> {
                 if (rest.startsWith("chance_") && rest.length() > 7) {
-                    yield formatDropChance(rest.substring(7));
+                    yield plugin.loot().dropChance(rest.substring(7));
                 }
                 yield null;
             }
@@ -265,19 +265,6 @@ public final class PapiHook extends PlaceholderExpansion {
     private String formatDisplayLine3(BossPlaceholderSnapshot s) {
         if (s.state() == BossPlaceholderState.ALIVE) return plugin.locales().get("placeholder.boss-display-health", "health", s.healthPercent() + "%");
         return "";
-    }
-
-    private String formatDropChance(String itemId) {
-        var def = plugin.items().get(itemId);
-        if (def == null) return "?";
-        for (var table : plugin.loot().allTables()) {
-            for (var entry : table.effective) {
-                if (entry.item().equals(itemId)) {
-                    return Math.round(entry.dropChance() * 100) + "%";
-                }
-            }
-        }
-        return "100%";
     }
 
     /** Objetos de la Luna de rareza Épico o superior que lleva el jugador (los "únicos" ya no

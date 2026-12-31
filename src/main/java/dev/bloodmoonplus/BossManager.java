@@ -67,6 +67,7 @@ public final class BossManager {
         final long[] nextUse;
         /** Segunda fase: se activa una sola vez al bajar de enrage-at de vida. */
         boolean enraged = false;
+        boolean unloaded;
 
         Instance(UUID id, BossDef def, double diff, World world, boolean fromMythic) {
             this.id = id;
@@ -84,6 +85,10 @@ public final class BossManager {
     }
 
     private final BloodMoonPlus plugin;
+    private final Map<String, Dimension> origins = new HashMap<>();
+    boolean belongs(String id, World world) { return origins.get(id) == Dimension.of(world); }
+    Dimension origin(String id) { return origins.get(id); }
+
     private final Map<String, BossDef> defs = new LinkedHashMap<>();
     private final List<Spawn> spawns = new ArrayList<>();
     private final Map<UUID, Instance> alive = new HashMap<>();
@@ -106,11 +111,24 @@ public final class BossManager {
         spawns.clear();
         abilityWarnings.clear();
         YamlConfiguration y = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "bosses.yml"));
+        origins.clear();
+        readProfile(y, Dimension.SURFACE);
+        for (Dimension d : Dimension.values()) {
+            if (d != Dimension.SURFACE && plugin.profile(d) != null) readProfile(plugin.profile(d), d);
+        }
+        plugin.getLogger().info("Jefes cargados: " + defs.size());
+    }
+
+    private void readProfile(ConfigurationSection y, Dimension dimension) {
         ConfigurationSection bs = y.getConfigurationSection("bosses");
         if (bs != null) {
             for (String id : bs.getKeys(false)) {
                 ConfigurationSection s = bs.getConfigurationSection(id);
                 if (s == null) continue;
+                if (defs.containsKey(id)) {
+                    plugin.getLogger().warning("ID de jefe duplicado: " + id);
+                    continue;
+                }
                 // Cada campo se valida por separado: un color o un overlay mal escrito NO debe
                 // borrar el jefe entero (antes un 'bar-color: BLACK' inexistente en Adventure
                 // hacía que el jefe desapareciera con solo un warning críptico).
@@ -149,36 +167,68 @@ public final class BossManager {
                         plugin.getLogger().warning("bosses.yml: habilidad inválida '" + a + "' en " + id);
                     }
                 }
+                if (!dimension.accepts(type)) {
+                    plugin.getLogger().warning("Tipo incompatible en " + dimension.title + ": " + id);
+                    continue;
+                }
+                origins.put(id, dimension);
                 ConfigurationSection eqSec = s.getConfigurationSection("equipment");
                 defs.put(id, new BossDef(id, s.getString("name", id), type, s.getDouble("health", 200),
                         s.getDouble("damage", 1), s.getDouble("speed", 1), s.getDouble("scale", 0),
                         s.getDouble("knockback-resistance", 0), color, overlay,
                         EventManager.parseEquipment(eqSec == null ? null : eqSec.getValues(false)),
-                        abilities, s.getString("loot-table"), s.getString("top-damage-table"),
+                        abilities, plugin.rewards.boss(dimension,id,false,s.getString("loot-table")),
+                        plugin.rewards.boss(dimension,id,true,s.getString("top-damage-table")),
                         s.getBoolean("announce", true), s.getInt("exp", 0),
                         s.getDouble("enrage-at", 0), s.getDouble("enrage-cooldown", 0.6),
                         s.getDouble("enrage-damage", 1.5), s.getBoolean("powered", false)));
             }
         }
         for (Map<?, ?> m : y.getMapList("spawns")) {
+            if (origins.get(Util.str(m,"boss","")) != dimension) continue;
             Object sc = m.get("scale-count");
             spawns.add(new Spawn(Util.str(m, "boss", ""), (int) Util.num(m, "delay-seconds", 60),
                     Util.num(m, "chance", 1), Util.num(m, "min-difficulty", 1), (int) Util.num(m, "count", 1),
                     sc != null && Boolean.parseBoolean(sc.toString())));
         }
-        plugin.getLogger().info("Jefes cargados: " + defs.size());
     }
 
+    BossDef definition(String id) { return defs.get(id); }
     public Set<String> ids() { return defs.keySet(); }
 
     public boolean isBoss(Entity e) { return alive.containsKey(e.getUniqueId()); }
+    void track(Instance boss) { alive.put(boss.id, boss); }
+
+    // Los UUID y el registro de daño sobreviven a una descarga de entidades.
+    void suspend(UUID id) {
+        Instance bi = alive.get(id);
+        if (bi != null) {
+            bi.unloaded = true;
+            hideBar(bi);
+        }
+    }
+
+    void loaded(Entity entity) {
+        Instance bi = alive.get(entity.getUniqueId());
+        if (bi != null) {
+            bi.unloaded = false;
+        } else if (entity.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) {
+            // Terminó la Luna o /luna killmobs retiró el jefe mientras su zona estaba descargada.
+            entity.remove();
+        }
+    }
+
+    public boolean suspended(UUID id) {
+        Instance bi = alive.get(id);
+        return bi != null && bi.unloaded;
+    }
 
     // ------------------------------------------------------------------ programación
 
     void plan(EventManager.Session s, boolean resumed) {
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         for (Spawn sp : spawns) {
-            if (!defs.containsKey(sp.boss()) || s.difficulty < sp.minDifficulty()) continue;
+            if (!belongs(sp.boss(), s.world) || s.difficulty < sp.minDifficulty()) continue;
             if (rnd.nextDouble() > sp.chance()) continue;
             int n = sp.count();
             if (sp.scaleCount()) n = Math.max(1, (int) Math.round(n * Math.sqrt(s.difficulty)));
@@ -188,9 +238,7 @@ public final class BossManager {
         }
     }
 
-    /** Un jefe no aparece al vencer su horario: queda en la cola de la sesión y sale al inicio de
-     *  la siguiente oleada, que reserva su hueco en el pozo. Así jefes y esbirros se reparten en
-     *  las oleadas en lugar de caer a mitad de tick. */
+    /** Los jefes programados esperan al inicio de la siguiente oleada. */
     void tickSpawns(EventManager.Session s, long now) {
         if (s.pendingBosses.isEmpty()) return;
         Iterator<Pending> it = s.pendingBosses.iterator();
@@ -205,11 +253,15 @@ public final class BossManager {
     /** Invoca el jefe sobre un jugador elegible al azar del mundo del evento. */
     public boolean spawn(EventManager.Session s, String bossId) {
         BossDef d = defs.get(bossId);
-        if (d == null) return false;
+        if (d == null || !belongs(bossId, s.world) || "NONE".equals(plugin.worldConfigs().get(s.world.getName()).boss().mode())) return false;
         List<Player> candidates = new ArrayList<>();
         for (Player p : s.world.getPlayers()) if (plugin.events().eligible(p, s)) candidates.add(p);
-        if (candidates.isEmpty()) return false;
-        return spawn(s, d, candidates.get(ThreadLocalRandom.current().nextInt(candidates.size())));
+        Collections.shuffle(candidates);
+        for (Player p : candidates) {
+            Location site = plugin.events().nearPlayer(p, d.type());
+            if (site != null) return spawnAtSite(s.world, s.difficulty, d, p, site);
+        }
+        return false;
     }
 
     /** /luna boss <id> <jugador>: invoca el jefe junto a ESE jugador concreto. */
@@ -241,17 +293,20 @@ public final class BossManager {
 
     /** Cuerpo de la invocación. 'target' puede ser null (jefe en el spawn del mundo). */
     private boolean spawn(World world, double difficulty, BossDef d, Player target) {
-        dev.bloodmoonplus.config.WorldConfig wc = plugin.worldConfigs().get(world.getName());
-        dev.bloodmoonplus.config.WorldConfig.BossConfig bossCfg = wc.boss();
-        Location base = target != null ? target.getLocation() : world.getSpawnLocation();
-        Location loc = plugin.events().findSpawn(base, 10, 18);
-        if (loc == null) loc = base;
+        if (!belongs(d.id(), world)) return false;
+        Location loc = target == null ? plugin.events().findSpawn(world.getSpawnLocation(), 3, 4)
+                : plugin.events().nearPlayer(target, d.type());
+        if (loc == null || !EventManager.fits(loc, d.type())) return false;
+        return spawnAtSite(world, difficulty, d, target, loc);
+    }
 
+    private boolean spawnAtSite(World world, double difficulty, BossDef d, Player target, Location loc) {
+        var bossCfg = plugin.worldConfigs().get(world.getName()).boss();
         LivingEntity le = null;
         // El jefe de Mythic no pasa por EventManager.spawn, así que su hueco hay que sumarlo aquí.
         boolean mythicSpawned = false;
 
-        boolean mythicWanted = "MYTHICMOBS".equals(bossCfg.mode()) && bossCfg.mythicEnabled();
+        boolean mythicWanted = Dimension.of(world) == Dimension.SURFACE && "MYTHICMOBS".equals(bossCfg.mode()) && bossCfg.mythicEnabled();
         // El mundo pide Mythic pero el plugin no está (o es incompatible): antes se caía
         // silenciosamente al jefe vanilla sin explicar por qué.
         if (mythicWanted && !plugin.mythic().isAvailable()) {
@@ -344,9 +399,7 @@ public final class BossManager {
         // Etiqueta para que el datapack anti-Wither exima a los jefes de la Luna de Sangre.
         le.addScoreboardTag(EventManager.BOSS_TAG);
         le.addScoreboardTag(EventManager.HORDE_TAG);
-        // El jefe no ocupa el pozo ni el techo de 40 (tiene su cupo propio y prioritario), así que
-        // no suma nada aquí: solo sus esbirros, que nacen por spawnMinion.
-        alive.put(le.getUniqueId(), new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
+        track(new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
         return true;
     }
 
@@ -356,6 +409,7 @@ public final class BossManager {
         long now = System.currentTimeMillis();
         for (Iterator<Instance> it = alive.values().iterator(); it.hasNext(); ) {
             Instance bi = it.next();
+            if (bi.unloaded) continue;
             Entity ent = Bukkit.getEntity(bi.id);
             if (!(ent instanceof LivingEntity le) || le.isDead() || !le.isValid()) {
                 hideBar(bi);
@@ -415,9 +469,9 @@ public final class BossManager {
         Location loc = boss.getLocation().add(0, 1, 0);
         w.playSound(loc, Sound.ENTITY_ENDER_DRAGON_GROWL, 2f, 0.4f);
         w.playSound(loc, Sound.ENTITY_WITHER_SPAWN, 1.5f, 0.5f);
-        w.spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 120, 1.4, 1.4, 1.4, 0.05);
-        w.spawnParticle(Particle.FLAME, loc, 120, 1.4, 1.4, 1.4, 0.08);
-        w.spawnParticle(Particle.DUST, loc, 90, 1.4, 1.4, 1.4, 0.05,
+        if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 120, 1.4, 1.4, 1.4, 0.05);
+        if (plugin.events().particles()) w.spawnParticle(Particle.FLAME, loc, 120, 1.4, 1.4, 1.4, 0.08);
+        if (plugin.events().particles()) w.spawnParticle(Particle.DUST, loc, 90, 1.4, 1.4, 1.4, 0.05,
                 new Particle.DustOptions(org.bukkit.Color.fromRGB(255, 0, 0), 2.2f));
         // Recarga inmediata de todas las habilidades
         long now = System.currentTimeMillis();
@@ -469,12 +523,12 @@ public final class BossManager {
 
     /** Mini-jefe creeper: mediano, cargado y con la mecha encendida. Explota y muere en la
      *  explosión; su daño no toca al jefe que lo invocó (el jefe es inmune a explosiones). */
-    private boolean spawnMini(Location loc, int fuseSec, double power) {
+    private boolean spawnMini(Location loc, int fuseSec, double power, Player victim) {
         World w = loc.getWorld();
         if (w == null) return false;
-        // El pozo manda también aquí: con el presupuesto lleno no nace otra cría.
-        if (plugin.events().poolFull()) return false;
+        if (!plugin.events().room(victim) || !EventManager.fits(loc, EntityType.CREEPER)) return false;
         org.bukkit.entity.Creeper c = w.spawn(loc, org.bukkit.entity.Creeper.class);
+        if (!c.isValid()) return false;
         c.customName(Util.mini("<green><bold>Cría del Cataclismo"));
         c.setCustomNameVisible(true);
         AttributeInstance hp = c.getAttribute(Attribute.MAX_HEALTH);
@@ -495,7 +549,7 @@ public final class BossManager {
         c.addScoreboardTag(EventManager.HORDE_TAG);
         c.addScoreboardTag(MINION_TAG);
         // Ocupa su hueco al nacer, sin esperar al resync de countHordeAlive.
-        plugin.events().countInPool(c);
+        plugin.events().countMinion(c, victim);
         return true;
     }
 
@@ -517,13 +571,15 @@ public final class BossManager {
                 try {
                     type = EntityType.valueOf((a.args().length > 1 ? a.args()[1] : "ZOMBIE").trim().toUpperCase(Locale.ROOT));
                 } catch (IllegalArgumentException e) { return false; }
-                int n = Math.max(1, (int) Math.round(count * plugin.scaled(bi.diff, "horde-size")));
+                int n = Math.clamp(Math.round(count * plugin.scaled(bi.diff, "horde-size")), 1, 15);
                 for (int i = 0; i < n; i++) {
-                    Location loc = plugin.events().findSpawn(boss.getLocation(), 2, 6);
-                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, near.get(rnd.nextInt(near.size())));
+                    Player victim = near.get(rnd.nextInt(near.size()));
+                    if (!plugin.events().room(victim)) continue;
+                    Location loc = plugin.events().nearPlayer(victim, type);
+                    if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, 1.5f, 0.8f);
-                w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
                 return true;
             }
             case "SLAM" -> {
@@ -538,7 +594,7 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(1.1).setY(0.55));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 1.5f, 0.7f);
-                w.spawnParticle(Particle.CLOUD, boss.getLocation(), 70, radius / 2, 0.3, radius / 2, 0.08);
+                if (plugin.events().particles()) w.spawnParticle(Particle.CLOUD, boss.getLocation(), 70, radius / 2, 0.3, radius / 2, 0.08);
                 return true;
             }
             case "LIGHTNING" -> {
@@ -562,7 +618,7 @@ public final class BossManager {
                 List<Player> hit = nearbyPlayers(boss, radius);
                 if (hit.isEmpty()) return false;
                 for (Player p : hit) p.addPotionEffect(new PotionEffect(type, secs * 20, amp));
-                w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 60, radius / 3, 1, radius / 3, 0.02);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 60, radius / 3, 1, radius / 3, 0.02);
                 return true;
             }
             // ------------------------------------------------------- habilidades avanzadas (Plus 2.0)
@@ -579,8 +635,8 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(1.8).setY(0.7));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 1f);
-                w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
-                w.spawnParticle(Particle.SCULK_SOUL, boss.getLocation().add(0, 1, 0), 40, radius / 3, 1, radius / 3, 0.02);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SCULK_SOUL, boss.getLocation().add(0, 1, 0), 40, radius / 3, 1, radius / 3, 0.02);
                 return true;
             }
             case "PULL" -> {
@@ -595,7 +651,7 @@ public final class BossManager {
                     p.setVelocity(dir.normalize().multiply(power).setY(0.35));
                 }
                 w.playSound(boss.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.5f, 0.7f);
-                w.spawnParticle(Particle.SQUID_INK, boss.getLocation().add(0, 1, 0), 50, radius / 3, 1, radius / 3, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SQUID_INK, boss.getLocation().add(0, 1, 0), 50, radius / 3, 1, radius / 3, 0.05);
                 return true;
             }
             case "VORTEX" -> {
@@ -620,7 +676,7 @@ public final class BossManager {
                         if (ticks-- <= 0 || vb.isDead() || !vb.isValid()) { cancel(); return; }
                         World vw = vb.getWorld();
                         Location bl = vb.getLocation();
-                        vw.spawnParticle(Particle.PORTAL, bl.clone().add(0, 1.2, 0), 30, 1.2, 1.2, 1.2, 0.3);
+                        if (plugin.events().particles()) vw.spawnParticle(Particle.PORTAL, bl.clone().add(0, 1.2, 0), 30, 1.2, 1.2, 1.2, 0.3);
                         for (Player p : vw.getPlayers()) {
                             if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) continue;
                             if (!p.getWorld().equals(vw)) continue;
@@ -685,7 +741,7 @@ public final class BossManager {
                             if (away.lengthSquared() > 0.01) p.setVelocity(away.normalize().multiply(1.2).setY(0.5));
                         }
                     }
-                    fb.getWorld().spawnParticle(Particle.CLOUD, fb.getLocation(), 10, 0.4, 0.2, 0.4, 0.05);
+                    if (plugin.events().particles()) fb.getWorld().spawnParticle(Particle.CLOUD, fb.getLocation(), 10, 0.4, 0.2, 0.4, 0.05);
                 }, 0L, 2L);
                 return true;
             }
@@ -705,12 +761,12 @@ public final class BossManager {
                 w.playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 3f, 0.5f);
                 w.playSound(loc, Sound.ENTITY_DRAGON_FIREBALL_EXPLODE, 2f, 0.6f);
                 // Partículas contenidas: una detonación no debe costar cientos de paquetes.
-                w.spawnParticle(Particle.EXPLOSION_EMITTER, loc, 1);
-                w.spawnParticle(Particle.FLAME, loc, 60, radius / 2.5, 0.6, radius / 2.5, 0.06);
-                w.spawnParticle(Particle.SMOKE, loc, 35, radius / 3, 0.5, radius / 3, 0.04);
+                if (plugin.events().particles()) w.spawnParticle(Particle.EXPLOSION_EMITTER, loc, 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.FLAME, loc, 60, radius / 2.5, 0.6, radius / 2.5, 0.06);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SMOKE, loc, 35, radius / 3, 0.5, radius / 3, 0.04);
                 // Fase enloquecida: la explosión revienta el terreno (cráter de ~6 bloques).
                 // En fase normal solo empuja, para no destruir el mapa cada 50 s.
-                if (bi.enraged) blastTerrain(w, loc, 6);
+                if (bi.enraged && !plugin.events().protectTerrain()) blastTerrain(w, loc, 6);
                 int processed = 0;
                 for (Entity ent : w.getNearbyEntities(loc, radius, radius, radius)) {
                     // Tope duro: una granja con cientos de mobs apilados no puede colgar el tick.
@@ -741,19 +797,18 @@ public final class BossManager {
                 // decenas de creepers cargados y cada uno explota con su propio barrido.
                 int room = MAX_MINIONS - minionsAlive(boss);
                 if (room <= 0) return true; // ya está a tope: se reinicia la recarga sin spamear
-                // Sin hueco en el pozo tampoco se invoca: se espera a la próxima recarga en vez
-                // de reintentar cada tick con su búsqueda de suelo.
-                if (plugin.events().poolFull()) return true;
                 count = Math.min(count, room);
                 int spawned = 0;
                 for (int i = 0; i < count; i++) {
-                    Location loc = plugin.events().findSpawn(boss.getLocation(), 2, 5);
+                    Player victim = near.get(rnd.nextInt(near.size()));
+                    if (!plugin.events().room(victim)) continue;
+                    Location loc = plugin.events().nearPlayer(victim);
                     if (loc == null) continue;
-                    if (spawnMini(loc, fuse, power)) spawned++;
+                    if (spawnMini(loc, fuse, power, victim)) spawned++;
                 }
-                if (spawned == 0) return false;
+                if (spawned == 0) return true; // Sin suelo seco: respetar la recarga.
                 w.playSound(boss.getLocation(), Sound.ENTITY_CREEPER_PRIMED, 1.5f, 0.7f);
-                w.spawnParticle(Particle.SMOKE, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SMOKE, boss.getLocation().add(0, 1, 0), 40, 1, 1, 1, 0.05);
                 return true;
             }
             case "ROAR" -> {
@@ -768,8 +823,8 @@ public final class BossManager {
                 if (hit.isEmpty()) return false;
                 for (Player p : hit) p.addPotionEffect(new PotionEffect(type, secs * 20, amp));
                 w.playSound(boss.getLocation(), Sound.ENTITY_RAVAGER_ROAR, 2f, 0.5f);
-                w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
-                w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 50, radius / 4, 1, radius / 4, 0.03);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SONIC_BOOM, boss.getLocation().add(0, 1, 0), 1);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL_FIRE_FLAME, boss.getLocation().add(0, 1, 0), 50, radius / 4, 1, radius / 4, 0.03);
                 return true;
             }
             case "GUARD" -> {
@@ -778,7 +833,7 @@ public final class BossManager {
                 boss.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, secs * 20, 2));
                 boss.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, secs * 20, 3));
                 w.playSound(boss.getLocation(), Sound.ITEM_SHIELD_BLOCK, 1.5f, 1f);
-                w.spawnParticle(Particle.ENCHANT, boss.getLocation().add(0, 1, 0), 40, 0.6, 0.8, 0.6, 0.4);
+                if (plugin.events().particles()) w.spawnParticle(Particle.ENCHANT, boss.getLocation().add(0, 1, 0), 40, 0.6, 0.8, 0.6, 0.4);
                 return true;
             }
             case "SELF_HEAL" -> {
@@ -788,8 +843,8 @@ public final class BossManager {
                 if (boss.getHealth() >= max - 0.5) return false;
                 boss.setHealth(Math.min(max, boss.getHealth() + amount));
                 w.playSound(boss.getLocation(), Sound.ENTITY_WITHER_HURT, 1.4f, 0.5f);
-                w.spawnParticle(Particle.HEART, boss.getLocation().add(0, 1.5, 0), 24, 0.7, 0.8, 0.7, 0.05);
-                w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 30, 0.6, 0.8, 0.6, 0.03);
+                if (plugin.events().particles()) w.spawnParticle(Particle.HEART, boss.getLocation().add(0, 1.5, 0), 24, 0.7, 0.8, 0.7, 0.05);
+                if (plugin.events().particles()) w.spawnParticle(Particle.SOUL, boss.getLocation().add(0, 1, 0), 30, 0.6, 0.8, 0.6, 0.03);
                 return true;
             }
             default -> { return false; }
@@ -800,7 +855,13 @@ public final class BossManager {
 
     public void addDamage(Entity boss, Player attacker, double amount) {
         Instance bi = alive.get(boss.getUniqueId());
-        if (bi != null) bi.damage.merge(attacker.getUniqueId(), amount, Double::sum);
+        if (bi != null && amount > 0 && Double.isFinite(amount)) bi.damage.merge(attacker.getUniqueId(), amount, Double::sum);
+    }
+
+    // getKiller puede dar crédito por un golpe anterior aunque el daño final sea ambiental.
+    // El causante incluye al tirador del proyectil y excluye el daño sin atacante.
+    static Player finalAttacker(EntityDeathEvent event) {
+        return event.getDamageSource().getCausingEntity() instanceof Player player ? player : null;
     }
 
     public void handleDeath(LivingEntity ent, EntityDeathEvent e) {
@@ -822,7 +883,9 @@ public final class BossManager {
         List<Map.Entry<UUID, Double>> top = new ArrayList<>(bi.damage.entrySet());
         top.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
         Player topPlayer = top.isEmpty() ? null : Bukkit.getPlayer(top.get(0).getKey());
-        Player killer = ent.getKiller() != null ? ent.getKiller() : topPlayer;
+        Player credited = finalAttacker(e);
+        Player killer = credited != null ? credited : ent.getKiller();
+        if (killer == null) killer = topPlayer;
 
         Location loc = ent.getLocation();
         if (bi.def.lootTable() != null) {
@@ -836,7 +899,7 @@ public final class BossManager {
         }
         if (plugin.messages().announce("bosses", true)) {
             plugin.messages().world(ent.getWorld(), "boss.killed", "boss", bi.def.name(),
-                    "player", killer != null ? killer.getName() : "?");
+                    "player", credited != null ? credited.getName() : "?");
             if (!top.isEmpty()) {
                 plugin.messages().world(ent.getWorld(), "boss.top-header");
                 for (int i = 0; i < Math.min(3, top.size()); i++) {
@@ -847,19 +910,22 @@ public final class BossManager {
             }
         }
         if (topPlayer != null && bi.def.topTable() != null) {
-            for (ItemStack it : plugin.loot().roll(bi.def.topTable(), topPlayer, bi.diff, false)) plugin.loot().giveOrDrop(topPlayer, it);
-            topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
+            var prize = plugin.loot().roll(bi.def.topTable(), topPlayer, bi.diff, false);
+            for (ItemStack it : prize) plugin.loot().giveOrDrop(topPlayer, it);
+            if (!prize.isEmpty()) topPlayer.sendMessage(plugin.messages().prefixed("boss.top-reward"));
         }
-        giveBossRewards(ent, bi, killer, topPlayer);
+        if (ses != null) plugin.data().saveActive(ses);
+        giveBossRewards(ent, bi, credited, topPlayer);
     }
 
     /** Comandos de recompensa del jefe (Boss.Rewards del config por mundo).
      *  Antes esa sección se leía pero nunca se ejecutaba: la documentación prometía
      *  comandos al matar al jefe y no pasaba nada. */
-    private void giveBossRewards(LivingEntity boss, Instance bi, Player killer, Player topPlayer) {
+    void giveBossRewards(LivingEntity boss, Instance bi, Player credited, Player topPlayer) {
         var cfg = plugin.worldConfigs().get(bi.world.getName()).boss();
         if (!cfg.rewardsEnabled() || cfg.rewardCommands().isEmpty()) return;
-        if (cfg.requirePlayerKiller() && killer == null) return;
+        if (cfg.requirePlayerKiller() && credited == null) return;
+        Player killer = credited != null ? credited : topPlayer;
 
         List<Player> targets = new ArrayList<>();
         switch (String.valueOf(cfg.rewardsMode()).toUpperCase(Locale.ROOT)) {
@@ -874,6 +940,7 @@ public final class BossManager {
         if (cfg.rewardOnce() && ses != null) {
             if (ses.bossRewardGiven) return;
             ses.bossRewardGiven = true;
+            plugin.data().saveActive(ses);
         }
 
         long start = ses != null ? ses.startMs : System.currentTimeMillis();
@@ -884,7 +951,7 @@ public final class BossManager {
                 ses != null ? ses.deathCount : 0,
                 ses != null ? ses.survivors() : 0,
                 bi.def.name(), bi.def.type().name(),
-                killer != null ? killer.getName() : "", killer != null ? killer.getUniqueId() : null,
+                credited != null ? credited.getName() : "", credited != null ? credited.getUniqueId() : null,
                 bi.world.getName(), boss.getX(), boss.getY(), boss.getZ(),
                 boss.getHealth(), Util.maxHealth(boss));
 
@@ -936,6 +1003,7 @@ public final class BossManager {
     public java.util.Map<String, dev.bloodmoonplus.placeholder.BossPlaceholderSnapshot> aliveSnapshots() {
         java.util.Map<String, dev.bloodmoonplus.placeholder.BossPlaceholderSnapshot> out = new java.util.LinkedHashMap<>();
         for (Instance bi : alive.values()) {
+            if (bi.unloaded) continue;
             String wn = bi.world.getName();
             if (out.containsKey(wn)) continue;
             var snap = snapshot(bi);

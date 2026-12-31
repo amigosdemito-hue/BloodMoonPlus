@@ -10,11 +10,13 @@ import java.util.*;
 
 public final class BloodMoonCommand implements TabExecutor {
     private static final Map<String, String> ALIASES = new LinkedHashMap<>();
-    private static final List<String> USE_SUBS = List.of("next", "status");
-    private static final List<String> ADMIN_SUBS = List.of("start", "stop", "difficulty", "boss", "horde",
+    private static final List<String> USE_SUBS = List.of("next", "status", "tienda", "bestiario", "stats", "top", "misiones");
+    private static final List<String> ADMIN_SUBS = List.of("debug", "start", "stop", "difficulty", "boss", "horde",
             "killmobs", "give", "items", "chances", "refresh", "reload", "enable", "disable");
 
     static {
+        for (String s : USE_SUBS) ALIASES.put(s, s);
+        ALIASES.put("debug", "debug");
         for (String s : new String[]{"status", "next", "start", "stop", "difficulty", "boss", "horde", "killmobs",
                 "give", "items", "chances", "refresh", "reload", "enable", "disable"}) ALIASES.put(s, s);
         ALIASES.put("activar", "enable"); ALIASES.put("encender", "enable");
@@ -56,6 +58,8 @@ public final class BloodMoonCommand implements TabExecutor {
         String[] a = args.length <= 1 ? new String[0] : Arrays.copyOfRange(args, 1, args.length);
 
         switch (sub) {
+            case "debug" -> s.sendMessage(plugin.events().debug());
+            case "stats", "top", "misiones", "tienda", "bestiario" -> plugin.progress.command(s, sub);
             case "status" -> status(s);
             case "next" -> next(s);
             case "start" -> start(s, a);
@@ -217,21 +221,38 @@ public final class BloodMoonCommand implements TabExecutor {
                         + ": no habrá más eventos hasta /luna enable.");
     }
 
-    private void start(CommandSender s, String[] a) {
-        if (plugin.data().isDisabled()) { m().send(s, "cmd.start-disabled"); return; }
+    record StartArgs(String world, Double difficulty, Integer minutes) {}
+
+    static StartArgs parseStart(String[] args, List<String> knownWorlds) {
+        String world = null;
         Double diff = null;
         Integer minutes = null;
-        String worldName = null;
-        List<String> knownWorlds = Bukkit.getWorlds().stream().map(org.bukkit.World::getName).toList();
-        for (String t : a) {
-            Double d = parseMult(t);
-            Integer mi = parseMinutes(t);
-            if (d != null) diff = d;
-            else if (mi != null) minutes = mi;
-            else if (knownWorlds.contains(t)) worldName = t;
+        for (String token : args) {
+            // Un nombre cargado prevalece incluso si se llama x2 o 10m.
+            if (knownWorlds.contains(token)) {
+                if (world != null) return null;
+                world = token;
+                continue;
+            }
+            Double d = parseMult(token);
+            Integer m = parseMinutes(token);
+            if (d != null && Double.isFinite(d) && d > 0 && diff == null) diff = d;
+            else if (m != null && m > 0 && minutes == null) minutes = m;
+            else return null;
         }
-        double dv = diff != null ? diff : plugin.getConfig().getDouble("difficulty.default", 1.0);
-        int mv = minutes != null ? minutes : plugin.getConfig().getInt("event.duration-minutes", 20);
+        return new StartArgs(world, diff, minutes);
+    }
+
+    private void start(CommandSender s, String[] a) {
+        if (plugin.data().isDisabled()) { m().send(s, "cmd.start-disabled"); return; }
+        var args = parseStart(a, Bukkit.getWorlds().stream().map(org.bukkit.World::getName).toList());
+        if (args == null) {
+            s.sendMessage("/luna start [mundo] [x2] [20m]");
+            return;
+        }
+        String worldName = args.world();
+        double dv = args.difficulty() != null ? args.difficulty() : plugin.getConfig().getDouble("difficulty.default", 1.0);
+        int mv = args.minutes() != null ? args.minutes() : plugin.getConfig().getInt("event.duration-minutes", 20);
         String startedLabel;
         if (worldName != null) {
             org.bukkit.World w = Bukkit.getWorld(worldName);
@@ -248,7 +269,7 @@ public final class BloodMoonCommand implements TabExecutor {
             List<org.bukkit.World> targets = plugin.events().defaultWorlds();
             if (targets.isEmpty()) { m().send(s, "unknown-world"); return; }
             String label = targets.size() == 1 ? targets.get(0).getName() : "global";
-            if (!plugin.events().startIn(targets, dv, Math.max(1, mv))) {
+            if (!plugin.events().startIn(targets, dv, Math.max(1, mv), true)) {
                 m().send(s, "event.already-active", "world", label);
                 return;
             }
@@ -273,7 +294,7 @@ public final class BloodMoonCommand implements TabExecutor {
     private void difficulty(CommandSender s, String[] a) {
         if (a.length < 1) { m().send(s, "cmd.usage-difficulty"); return; }
         Double d = parseMult(a[0]);
-        if (d == null) { m().send(s, "cmd.usage-difficulty"); return; }
+        if (d == null || !Double.isFinite(d) || d <= 0 || a.length > 2) { m().send(s, "cmd.usage-difficulty"); return; }
         double v = Math.max(0.1, Math.min(plugin.getConfig().getDouble("difficulty.max", 10), d));
         // /luna difficulty <xN> [mundo]: con mundo solo cambia ese mundo (el tabulador ya lo
         // sugería, pero el argumento se ignoraba y siempre se cambiaba la dificultad global).
@@ -282,15 +303,31 @@ public final class BloodMoonCommand implements TabExecutor {
             if (w == null) { m().send(s, "unknown-world"); return; }
             EventManager.Session ses = sessionOf(w);
             if (ses == null) { m().send(s, "event.not-active", "world", w.getName()); return; }
-            ses.difficulty = v;
-            m().send(s, "cmd.difficulty-set", "difficulty", Util.fmt(v));
+            setDifficulty(s, List.of(ses), v);
             return;
         }
         Collection<EventManager.Session> all = plugin.events().sessions();
         if (all.isEmpty()) { m().send(s, "cmd.status-none"); return; }
         // Cambio global: afecta a TODOS los mundos del evento en curso
-        for (EventManager.Session ses : all) ses.difficulty = v;
-        m().send(s, "cmd.difficulty-set", "difficulty", Util.fmt(v));
+        setDifficulty(s, all, v);
+    }
+
+    void setDifficulty(CommandSender sender, Collection<EventManager.Session> sessions, double value) {
+        Map<EventManager.Session, Double> previous = new LinkedHashMap<>();
+        for (var session : sessions) {
+            previous.put(session, session.difficulty);
+            session.difficulty = value;
+            plugin.data().saveActive(session);
+        }
+        if (!plugin.data().saveNow()) {
+            previous.forEach((session, old) -> {
+                session.difficulty = old;
+                plugin.data().saveActive(session);
+            });
+            m().send(sender, "general-error");
+            return;
+        }
+        m().send(sender, "cmd.difficulty-set", "difficulty", Util.fmt(value));
     }
 
     private void boss(CommandSender s, String[] a) {
@@ -367,13 +404,7 @@ public final class BloodMoonCommand implements TabExecutor {
         }
         int total = 0;
         for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
-        if (total == 0) {
-            // Mismo reintento que con /luna horde <jugador>: un contador desfasado no debe
-            // dejar la oleada global en cero.
-            for (EventManager.Session ses : all) plugin.events().countHordeAlive(ses.world);
-            for (EventManager.Session ses : all) total += plugin.events().spawnWave(ses);
-        }
-        m().send(s, "cmd.horde-spawned", "count", String.valueOf(total));
+        s.sendMessage("Horda en cola · hasta " + total + " criaturas según el espacio disponible.");
     }
 
     /** /luna refresh <jugador|all>: aplica al instante la puesta al día de los objetos de la
@@ -456,6 +487,10 @@ public final class BloodMoonCommand implements TabExecutor {
     }
 
     private void next(CommandSender s) {
+        if (plugin.schedule().mode() == ScheduleManager.Mode.RANDOM_NIGHT) {
+            s.sendMessage("Luna aleatoria · " + Math.round(plugin.getConfig().getDouble("invasion.night-chance", .2)*100) + "% por noche");
+            return;
+        }
         if (plugin.data().isDisabled()) { m().send(s, "cmd.next-disabled"); return; }
         List<ScheduleManager.Upcoming> up = plugin.schedule().upcoming(6);
         if (up.isEmpty()) { m().send(s, "cmd.next-none"); return; }

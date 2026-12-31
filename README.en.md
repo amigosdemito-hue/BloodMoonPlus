@@ -1,8 +1,10 @@
 # BloodMoonPlus — Bosses & Loot Guide
 
+**1.1.0 · [Crimson Invasion](docs/invasion-1.1.0.md)** adds close-range waves, ten mutations, missions and a fragment shop. The linked Spanish guide covers configuration and test scenarios.
+
 🌐 **English** · [Español](README.md)
 
-Everything you need to know about the **10 bosses** of the Blood Moon and the **drop system** (104 items), plus the full catalogue and how the probabilities are calculated.
+Everything you need to know about the **10 surface bosses** and [6 Nether and End bosses](docs/invasion-1.1.0.md#nether-y-end) of the Blood Moon and the **drop system** (144 items including [40 Nether and End exclusives](docs/invasion-1.1.0.md#botín-dimensional)), plus the full catalogue and how the probabilities are calculated.
 
 ---
 
@@ -125,7 +127,7 @@ timestamps (`<t:...:R>`), so each person sees a live countdown in their own lang
 | Abyssal Warden | 540 s | 80% | 2.0 |
 | **Crimson Scourge** | 660 s | 50% | 2.5 |
 
-## Overview of the 10 bosses
+## Overview of the 10 surface bosses
 
 | ID | Mob | Health | Damage | Scale | Phase 2 | EXP |
 |----|-----|--------|--------|-------|---------|-----|
@@ -348,7 +350,7 @@ Every failed roll of a rarity adds 1 point **in that table**; the weight is mult
 
 ---
 
-## 📦 Full catalogue (104 items)
+## 📦 Base catalogue (104 items)
 
 **88 gear pieces** (14 classes × 6 rarities) + **16 stackable materials**.
 
@@ -466,7 +468,7 @@ and your current pity in that table.
 ## 🔄 Updating from 1.0.2 to 1.0.3
 
 1.0.3 replaces the old item abilities with ExcellentEnchants enchantments, raises the vanilla cap
-to 5 on legendaries and mythics, and the catalogue grows to **104 items**. Your server's
+to 5 on legendaries and mythics, and the base catalogue grows to **104 items**. Your server's
 `items.yml` is **not replaced automatically**: the plugin only writes it when it does not exist.
 
 > Since **1.0.9** the descriptions no longer need to be copied by hand: on startup the plugin
@@ -484,7 +486,7 @@ to 5 on legendaries and mythics, and the catalogue grows to **104 items**. Your 
 1. Stop the server and back up `plugins/BloodMoonPlus/items.yml`.
 2. Replace it with the one inside the `.jar` (or rename it and start once) and re-apply your
    customizations.
-3. Start **with ExcellentEnchants and NightCore** and check the console: `Items cargados: 104` and
+3. Start **with ExcellentEnchants and NightCore** and check the console: `Items cargados: 144` and
    no warnings about unknown or unsupported enchantments.
 4. Run `/luna refresh all` (or let players reconnect or pick their items up).
 

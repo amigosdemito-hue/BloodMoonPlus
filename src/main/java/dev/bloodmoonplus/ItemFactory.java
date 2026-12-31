@@ -10,7 +10,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.io.File;
 import java.util.*;
 
 /** Definiciones de items (items.yml) y construcción de ItemStacks con encantamientos, rareza y dueño. */
@@ -32,12 +31,18 @@ public final class ItemFactory {
         this.legacyPassives = new NamespacedKey(plugin, "passives");
     }
 
-    void reload() {
+    void reload(YamlConfiguration y) {
         defs.clear();
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "items.yml"));
         showRarityLine = y.getBoolean("settings.show-rarity-line", true);
         migrateOnJoin = plugin.getConfig().getBoolean("items.migrate-on-join", true);
-        ConfigurationSection sec = y.getConfigurationSection("items");
+        readItems(y.getConfigurationSection("items"));
+        readItems(plugin.rewards.items);
+        warnUnknownEnchants();
+        warnUnsupportedEnchants();
+        plugin.getLogger().info("Items cargados: " + defs.size());
+    }
+
+    private void readItems(ConfigurationSection sec) {
         if (sec == null) return;
         for (String id : sec.getKeys(false)) {
             ConfigurationSection s = sec.getConfigurationSection(id);
@@ -61,9 +66,6 @@ public final class ItemFactory {
                     rarity, ench, s.getBoolean("unbreakable"),
                     s.getBoolean("glow"), s.getString("item-model")));
         }
-        warnUnknownEnchants();
-        warnUnsupportedEnchants();
-        plugin.getLogger().info("Items cargados: " + defs.size());
     }
 
     public ItemDef get(String id) { return id == null ? null : defs.get(id); }
@@ -72,7 +74,8 @@ public final class ItemFactory {
     public boolean isMoonItem(ItemStack s) {
         if (s == null || s.getType().isAir()) return false;
         ItemMeta m = s.getItemMeta();
-        return m != null && m.getPersistentDataContainer().has(Keys.ITEM_ID, PersistentDataType.STRING);
+        return m != null && (m.getPersistentDataContainer().has(Keys.ITEM_ID, PersistentDataType.STRING)
+                || m.getPersistentDataContainer().has(plugin.progress.enchant, PersistentDataType.STRING));
     }
 
     /** Copia el resultado del yunque o de la herrería garantizando que no se pierde nada del
@@ -91,6 +94,12 @@ public final class ItemFactory {
         }
         var op = om.getPersistentDataContainer();
         var rp = rm.getPersistentDataContainer();
+        String power = op.get(plugin.progress.enchant, PersistentDataType.STRING);
+        if (power != null && !power.equals(rp.get(plugin.progress.enchant, PersistentDataType.STRING))) {
+            rp.set(plugin.progress.enchant, PersistentDataType.STRING, power);
+            rm.setEnchantmentGlintOverride(true);
+            changed = true;
+        }
         String id = op.get(Keys.ITEM_ID, PersistentDataType.STRING);
         if (id != null && !id.equals(rp.get(Keys.ITEM_ID, PersistentDataType.STRING))) {
             rp.set(Keys.ITEM_ID, PersistentDataType.STRING, id);

@@ -21,8 +21,12 @@ import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.List;
 
@@ -36,11 +40,45 @@ public final class EventListener implements Listener {
         return damager;
     }
 
+    private String itemId(ItemStack stack) {
+        if (stack == null || !stack.hasItemMeta()) return null;
+        String id = stack.getItemMeta().getPersistentDataContainer().get(Keys.ITEM_ID, PersistentDataType.STRING);
+        var def = plugin.items().get(id);
+        return def != null && def.material() == stack.getType() ? id : null;
+    }
+
+    private DimensionalLoot.Charm equipped(Player player, World world) {
+        if (player == null || !world.equals(player.getWorld()) || !plugin.events().isActive(world)) return null;
+        Dimension d = Dimension.of(world);
+        if (d == Dimension.SURFACE) return null;
+        var inv = player.getInventory();
+        return plugin.rewards.equipped(d, itemId(inv.getItemInOffHand()), itemId(inv.getItem(8)));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCharmKill(EntityDeathEvent e) {
+        LivingEntity mob = e.getEntity();
+        if (!EventManager.isTagged(mob)) return;
+        Player player = mob.getKiller();
+        if (player == null) return;
+        var charm = equipped(player, mob.getWorld());
+        if (charm == DimensionalLoot.Charm.EMBERS)
+            player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 120, 0));
+        if (charm == DimensionalLoot.Charm.STRIDE)
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 120, 0));
+    }
+
     /** Escala el daño de los mobs de la Luna de Sangre según dificultad y multiplicador propio. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobDamage(EntityDamageByEntityEvent e) {
         Entity src = source(e.getDamager());
+        if (src instanceof Player player && EventManager.isTagged(e.getEntity())
+                && equipped(player, e.getEntity().getWorld()) == DimensionalLoot.Charm.FURY) {
+            e.setDamage(e.getDamage() * 1.10);
+        }
         if (!(src instanceof LivingEntity le) || !EventManager.isTagged(le)) return;
+        if (e.getEntity() instanceof Player player && equipped(player, le.getWorld()) == DimensionalLoot.Charm.WARD)
+            e.setDamage(e.getDamage() * 0.88);
         Double scale = le.getPersistentDataContainer().get(Keys.SCALE, PersistentDataType.DOUBLE);
         if (scale != null && scale != 1.0) e.setDamage(e.getDamage() * scale);
     }
@@ -68,7 +106,12 @@ public final class EventListener implements Listener {
      * mob del evento: ni entraba en /luna stop ni lo borraba el final de la Luna de Sangre.
      * Aquí se le devuelve la marca, la vida escalada y el nombre.
      */
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void protectBossForm(EntityTransformEvent e) {
+        if (plugin.bosses().isBoss(e.getEntity())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTransform(EntityTransformEvent e) {
         if (!(e.getEntity() instanceof LivingEntity from) || !EventManager.isTagged(from)) return;
         for (Entity out : e.getTransformedEntities()) {
@@ -83,6 +126,18 @@ public final class EventListener implements Listener {
      * terminado se borra lo etiquetado; un jefe invocado a mano se respeta, porque lo gestiona
      * BossManager.
      */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntitiesUnload(EntitiesUnloadEvent event) {
+        for (Entity entity : event.getEntities()) plugin.bosses().suspend(entity.getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntitiesLoad(EntitiesLoadEvent event) {
+        for (Entity entity : event.getEntities()) {
+            if (entity instanceof LivingEntity) plugin.bosses().loaded(entity);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onChunkLoad(ChunkLoadEvent e) {
         if (!plugin.events().needsSweep(e.getWorld())) return;
@@ -125,16 +180,27 @@ public final class EventListener implements Listener {
         }
     }
 
-    /**
-     * Protege el terreno durante el evento: las explosiones causadas por mobs
-     * (creepers, ghasts, etc.) no rompen bloques, PERO el jefe de la Luna SÍ
-     * conserva el comportamiento vanilla (rompe bloques con sus calaveras y su
-     * explosión a media vida). Se puede desactivar con event.protect-terrain: false.
-     *
-     * Además de permitir al jefe, permitimos las explosiones originadas por
-     * sus calaveras (Wither skulls) y sus proyectiles, ya que son parte de
-     * las habilidades del jefe autorizadas a romper terreno.
-     */
+    @EventHandler
+    public void onWorldLoad(org.bukkit.event.world.WorldLoadEvent event) {
+        plugin.events().attachDimension(event.getWorld());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPortal(org.bukkit.event.entity.EntityPortalEvent e) {
+        if (EventManager.isTagged(e.getEntity())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onIgnite(org.bukkit.event.block.BlockIgniteEvent e) {
+        if (plugin.events().protectTerrain() && e.getIgnitingEntity() != null
+                && EventManager.isTagged(source(e.getIgnitingEntity()))) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockChange(org.bukkit.event.entity.EntityChangeBlockEvent e) {
+        if (plugin.events().protectTerrain() && EventManager.isTagged(e.getEntity())) e.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobExplode(EntityExplodeEvent e) {
         // Los mini-jefes de un jefe nunca rompen bloques, ni siquiera fuera de un evento: son
@@ -149,14 +215,6 @@ public final class EventListener implements Listener {
         if (w == null || !plugin.events().isActive(w)) return;
         Entity ent = e.getEntity();
         Entity src = source(ent);
-        if (plugin.bosses().isBoss(src)) return; // el jefe rompe bloques, como el vanilla
-        if (ent instanceof org.bukkit.entity.WitherSkull ws && ws.getShooter() instanceof LivingEntity shooter) {
-            // Una calavera disparada por el jefe puede romper bloques
-            if (plugin.bosses().isBoss(shooter)) return;
-        }
-        // Solo se tocan las explosiones con origen en una criatura (creeper, ghast, calavera de
-        // un mob...). TNT, camas o anclas son cosa del jugador y no se tocan. La comprobación de
-        // jefe ya se hizo arriba, así que aquí no se repite.
         if (src instanceof LivingEntity) {
             e.blockList().clear();
             e.setYield(0f);
@@ -175,20 +233,20 @@ public final class EventListener implements Listener {
         e.setCancelled(true);
     }
 
-    /** Registra el daño a jefes para repartir la recompensa. */
+    /** Cuenta golpes efectivos, incluidos proyectiles, para distinguir compañeros activos. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBossDamaged(EntityDamageByEntityEvent e) {
-        if (!plugin.bosses().isBoss(e.getEntity())) return;
-        Entity src = source(e.getDamager());
-        if (src instanceof Player p) plugin.bosses().addDamage(e.getEntity(), p, e.getFinalDamage());
+        if (!(source(e.getDamager()) instanceof Player p)) return;
+        boolean boss = plugin.bosses().isBoss(e.getEntity());
+        if (boss) plugin.bosses().addDamage(e.getEntity(), p, e.getFinalDamage());
+        if ((boss || EventManager.isTagged(e.getEntity())) && e.getFinalDamage() > 0
+                && p.getWorld().equals(e.getEntity().getWorld())) plugin.events().recordCombat(p);
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(EntityDeathEvent e) {
         LivingEntity ent = e.getEntity();
         if (!EventManager.isTagged(ent)) return;
-        // Devuelve el hueco al pozo compartido y descuenta el cupo de su dueño; el hueco lo
-        // repone la siguiente oleada, no un repoblado inmediato.
         plugin.events().onHordeMobKilled(ent);
 
         if (ent.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) {
@@ -204,7 +262,10 @@ public final class EventListener implements Listener {
 
         if (killer == null && plugin.getConfig().getBoolean("loot.require-player-kill", true)) return;
         var pdc = ent.getPersistentDataContainer();
-        String table = pdc.get(Keys.TABLE, PersistentDataType.STRING);
+        // También cubre esbirros, transformaciones y criaturas anteriores a la actualización.
+        Dimension dimension = Dimension.of(ent.getWorld());
+        String table = plugin.rewards.mob(dimension, ent.getType().name(), null,
+                pdc.get(Keys.TABLE, PersistentDataType.STRING));
         if (table == null) table = plugin.events().defaultTable();
         double diff = pdc.getOrDefault(Keys.DIFF, PersistentDataType.DOUBLE, 1.0);
 
@@ -238,6 +299,7 @@ public final class EventListener implements Listener {
             s.died.add(e.getEntity().getUniqueId());
             // Contador de MUERTES de jugadores para el histórico (s.kills son kills de mobs).
             s.deathCount++;
+            plugin.data().saveActive(s);
             // Reglas por mundo (WorldConfig): perder inventario / experiencia al morir.
             var wc = plugin.worldConfigs().get(e.getEntity().getWorld().getName());
             if (wc.dyingLossesInventory()) e.getDrops().clear();
@@ -286,11 +348,17 @@ public final class EventListener implements Listener {
      *  todos los jugadores online en cada tick de la barra). */
     @EventHandler
     public void onWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent e) {
+        World destination = e.getPlayer().getWorld();
+        Dimension dimension = Dimension.of(destination);
+        if (dimension != Dimension.SURFACE && plugin.events().isActive(destination))
+            e.getPlayer().sendActionBar(Util.mini("<red>Luna de Sangre · " + dimension.title));
         EventManager.Session s = plugin.events().session(e.getFrom());
         if (s != null) {
             e.getPlayer().hideBossBar(s.bar);
             // SurvivorRewards.DisqualifyOnWorldLeave: abandonar el mundo del evento descalifica
             // de la recompensa de superviviente. La opción se leía pero nunca se aplicaba.
+            s.activity.leave(e.getPlayer().getUniqueId());
+            s.dead.remove(e.getPlayer().getUniqueId());
             s.leftWorld.add(e.getPlayer().getUniqueId());
         }
     }
@@ -300,7 +368,9 @@ public final class EventListener implements Listener {
         EventManager.Session s = plugin.events().session(e.getPlayer().getWorld());
         if (s != null) {
             s.dead.remove(e.getPlayer().getUniqueId());
-            s.participants.remove(e.getPlayer().getUniqueId());
+            s.activity.leave(e.getPlayer().getUniqueId());
+            // El histórico mantiene al participante aunque se desconecte.
+            s.joinedAtMs.remove(e.getPlayer().getUniqueId());
         }
     }
 }

@@ -1,0 +1,96 @@
+# BloodMoonPlus · Perfiles por tipo de mundo, independientes del nombre de la carpeta.
+# Los tiempos se cuentan en segundos desde que empieza la Luna.
+# Cada jefe y sus invocaciones pertenecen solamente a su dimensión.
+nether:
+  mobs:
+    - { type: PIGLIN_BRUTE, name: "<gold>Guardia del Bastión", weight: 24, health: 38, damage-multiplier: 0.85, equipment: { main-hand: GOLDEN_AXE }, loot-table: nether_mob_guardia }
+    - { type: WITHER_SKELETON, name: "<dark_red>Segador de Ceniza", weight: 25, health: 26, damage-multiplier: 1.15, equipment: { main-hand: STONE_SWORD }, loot-table: nether_mob_segador }
+    - { type: BLAZE, name: "<yellow>Ascua Errante", weight: 13, health: 22, damage-multiplier: 1.1, loot-table: nether_mob_ascua }
+    - { type: PIGLIN, name: "<red>Ballestero del Abismo", weight: 18, health: 24, equipment: { main-hand: CROSSBOW }, loot-table: nether_mob_ballestero }
+    - { type: HOGLIN, name: "<gold>Colmillo de Basalto", weight: 12, health: 42, damage-multiplier: 1.05, loot-table: nether_mob_colmillo }
+  bosses:
+    duque_del_bastion:
+      name: "<gold><bold>Duque del Bastión"
+      type: PIGLIN_BRUTE
+      health: 340
+      damage: 1.25
+      equipment: { main-hand: NETHERITE_AXE }
+      bar-color: YELLOW
+      abilities: ["CHARGE:15:1.2:6", "GUARD:25:4", "SUMMON:32:3:PIGLIN"]
+      enrage-at: 0.45
+      loot-table: nether_jefe_duque_del_bastion
+      top-damage-table: nether_top_duque_del_bastion
+      exp: 500
+    sol_de_escoria:
+      name: "<red><bold>Sol de Escoria"
+      type: BLAZE
+      health: 280
+      damage: 1.35
+      bar-color: RED
+      abilities: ["PULL:19:9:0.7", "AURA:14:8:weakness:4:0", "SUMMON:30:2:BLAZE"]
+      enrage-at: 0.5
+      loot-table: nether_jefe_sol_de_escoria
+      top-damage-table: nether_top_sol_de_escoria
+      exp: 550
+    sire_de_ceniza:
+      name: "<dark_red><bold>Soberano de Ceniza"
+      type: WITHER_SKELETON
+      health: 440
+      damage: 1.5
+      equipment: { main-hand: NETHERITE_SWORD }
+      bar-color: RED
+      abilities: ["SLAM:14:6:6", "ROAR:20:10:wither:3:0", "SUMMON:30:3:WITHER_SKELETON"]
+      enrage-at: 0.4
+      loot-table: nether_jefe_sire_de_ceniza
+      top-damage-table: nether_top_sire_de_ceniza
+      exp: 750
+  spawns:
+    - { boss: duque_del_bastion, delay-seconds: 60 }
+    - { boss: sol_de_escoria, delay-seconds: 360 }
+    - { boss: sire_de_ceniza, delay-seconds: 720 }
+
+end:
+  mobs:
+    - { type: ENDERMAN, name: "<dark_purple>Centinela del Vacío", weight: 26, health: 36, damage-multiplier: 1.05, loot-table: end_mob_centinela }
+    - { type: ENDERMAN, name: "<light_purple>Errante del Coro", weight: 18, health: 24, speed-multiplier: 1.22, damage-multiplier: 0.85, loot-table: end_mob_errante }
+    - { type: ENDERMITE, name: "<light_purple>Ácaro de Fisura", weight: 30, health: 10, speed-multiplier: 1.18, loot-table: end_mob_acaro }
+    - { type: ENDERMITE, name: "<dark_purple>Parásito de Obsidiana", weight: 20, health: 22, damage-multiplier: 1.25, loot-table: end_mob_parasito }
+    - { type: SHULKER, name: "<aqua>Custodio de Púrpura", weight: 6, health: 32, loot-table: end_mob_custodio }
+  bosses:
+    matriarca_de_fisuras:
+      name: "<light_purple><bold>Matriarca de Fisuras"
+      type: ENDERMITE
+      scale: 2.0
+      health: 250
+      damage: 1.6
+      bar-color: PINK
+      abilities: ["SUMMON:19:4:ENDERMITE", "AURA:16:8:slowness:3:0", "SELF_HEAL:28:18"]
+      enrage-at: 0.5
+      loot-table: end_jefe_matriarca_de_fisuras
+      top-damage-table: end_top_matriarca_de_fisuras
+      exp: 500
+    oraculo_del_coro:
+      name: "<aqua><bold>Oráculo del Coro"
+      type: SHULKER
+      health: 300
+      bar-color: BLUE
+      abilities: ["GUARD:24:3", "AURA:18:8:levitation:2:0", "SUMMON:28:2:ENDERMAN"]
+      enrage-at: 0.4
+      loot-table: end_jefe_oraculo_del_coro
+      top-damage-table: end_top_oraculo_del_coro
+      exp: 600
+    regente_del_vacio:
+      name: "<dark_purple><bold>Regente del Vacío"
+      type: ENDERMAN
+      health: 420
+      damage: 1.4
+      bar-color: PURPLE
+      abilities: ["ROAR:19:12:darkness:4:0", "VORTEX:25:9:3:0.45:4", "SUMMON:32:3:ENDERMITE"]
+      enrage-at: 0.45
+      loot-table: end_jefe_regente_del_vacio
+      top-damage-table: end_top_regente_del_vacio
+      exp: 800
+  spawns:
+    - { boss: matriarca_de_fisuras, delay-seconds: 60 }
+    - { boss: oraculo_del_coro, delay-seconds: 360 }
+    - { boss: regente_del_vacio, delay-seconds: 720 }

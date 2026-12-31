@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "dev.bloodmoonplus"
-version = "1.0.9"
+version = "1.1.0"
 
 repositories {
     mavenCentral()
@@ -14,11 +14,13 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
     testImplementation("io.papermc.paper:paper-api:${property("paperApi")}")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testImplementation("org.mockito:mockito-core:5.20.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
     useJUnitPlatform()
+    testLogging { events("passed", "skipped", "failed") }
 }
 
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }

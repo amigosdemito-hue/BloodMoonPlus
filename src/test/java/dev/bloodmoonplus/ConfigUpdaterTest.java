@@ -121,7 +121,7 @@ class ConfigUpdaterTest {
         assertEquals(first.text(), again.text());
     }
 
-    /** Un servidor que aún tiene la horda vieja de 7 recibe la de 10, sin tocar un ajuste hecho
+    /** Un servidor que aún tiene la horda vieja de 7 recibe la de 16, sin tocar un ajuste hecho
      *  a mano ni el comentario de la línea. */
     @Test
     void promotesOldHordeSizeOnlyWhenUntouched() {
@@ -134,11 +134,11 @@ class ConfigUpdaterTest {
                 "  max-alive-per-player: 40",
                 "");
         String bundled = String.join("\n",
-                "config-version: 4",
+                "config-version: 5",
                 "",
                 "horde:",
-                "  base-size: 10",
-                "  wave-max-size: 10",
+                "  base-size: 16",
+                "  wave-max-size: 16",
                 "  max-alive-per-player: 40",
                 "");
 
@@ -146,8 +146,8 @@ class ConfigUpdaterTest {
         assertNotNull(r.text(), "la subida tiene que validar");
         assertEquals(java.util.List.of("horde.base-size", "horde.wave-max-size"), r.promoted());
         YamlConfiguration y = load(r.text());
-        assertEquals(10, y.getInt("horde.base-size"));
-        assertEquals(10, y.getInt("horde.wave-max-size"));
+        assertEquals(16, y.getInt("horde.base-size"));
+        assertEquals(16, y.getInt("horde.wave-max-size"));
         assertEquals(40, y.getInt("horde.max-alive-per-player"));
         assertTrue(r.text().contains("# mobs por horda"), "el comentario del admin se queda");
 
@@ -155,6 +155,21 @@ class ConfigUpdaterTest {
         ConfigUpdater.Result custom = ConfigUpdater.merge(old.replace("base-size: 7", "base-size: 12"), bundled);
         assertEquals(12, load(custom.text()).getInt("horde.base-size"));
         assertEquals(java.util.List.of("horde.wave-max-size"), custom.promoted());
+    }
+
+    @Test
+    void upgradesV4HordeAndKeepsCustomSettings() {
+        String old = "config-version: 4\nhorde:\n  interval-seconds: 30\n  base-size: 10\n  wave-max-size: 10\n  spawn-distance: { min: 14, max: 28 }\n";
+        String defaults = old.replace("version: 4", "version: 5").replace("30", "18")
+                .replace("10", "16").replace("14", "3").replace("28", "4");
+        var result = ConfigUpdater.merge(old, defaults);
+        var y = load(result.text());
+        assertEquals(18, y.getInt("horde.interval-seconds"));
+        assertEquals(16, y.getInt("horde.base-size"));
+        assertEquals(16, y.getInt("horde.wave-max-size"));
+        assertEquals(4, y.getInt("horde.spawn-distance.max"));
+        assertEquals(27, load(ConfigUpdater.merge(old.replace("30", "27"), defaults).text())
+                .getInt("horde.interval-seconds"));
     }
 
     @Test
@@ -191,7 +206,8 @@ class ConfigUpdaterTest {
         YamlConfiguration y = load(r.text());
         assertEquals(true, y.getBoolean("items.migrate-on-join"));
         assertEquals(150, y.getInt("cleanup.max-projectiles-per-world"));
-        assertEquals(1000, y.getInt("horde.max-alive-total"));
+        assertFalse(y.contains("horde.max-alive-total"));
+        assertEquals(50, y.getInt("horde.max-alive-per-player"));
     }
 
     private static YamlConfiguration load(String text) {
@@ -211,5 +227,51 @@ class ConfigUpdaterTest {
             i += needle.length();
         }
         return n;
+    }
+
+    @Test void versionFiveKeepsExplicitHordeSettings() throws Exception {
+        String bundled = Files.readString(new File("src/main/resources/config.yml").toPath(), StandardCharsets.UTF_8);
+        String before = "config-version: 5\nhorde:\n  interval-seconds: 30\n  base-size: 10\n  wave-max-size: 10\n";
+        var merged = ConfigUpdater.merge(before, bundled);
+        assertNotNull(merged.text());
+        var yaml = load(merged.text());
+        assertEquals(30, yaml.getInt("horde.interval-seconds"));
+        assertEquals(10, yaml.getInt("horde.base-size"));
+        assertEquals(10, yaml.getInt("horde.wave-max-size"));
+        assertEquals(16, yaml.getInt("invasion.spawns-per-tick"));
+        assertEquals(90, yaml.getInt("invasion.shop.hunger"));
+        assertEquals(merged.text(), ConfigUpdater.merge(merged.text(), bundled).text());
+    }
+
+    @Test void v6DropsGlobalPoolAndMigratesOnlyOldDefaults() throws Exception {
+        String bundled = Files.readString(new File("src/main/resources/config.yml").toPath());
+        String old = """
+                config-version: 6
+                horde:
+                  interval-seconds: 22
+                  base-size: 16
+                  wave-max-size: 16
+                  max-alive-total: 250
+                  min-per-player-wave: 2
+                  max-alive-per-player: 40
+                  custom: abc
+                """;
+        var result = ConfigUpdater.merge(old, bundled);
+        assertNotNull(result);
+        var y = load(result.text());
+        assertEquals(7, y.getInt("config-version"));
+        assertEquals(22, y.getInt("horde.interval-seconds"));
+        assertEquals(5, y.getInt("horde.base-size"));
+        assertEquals(15, y.getInt("horde.wave-max-size"));
+        assertEquals(50, y.getInt("horde.max-alive-per-player"));
+        assertEquals(35, y.getInt("horde.max-alive-per-group-member"));
+        assertEquals(12, y.getInt("horde.group-radius"));
+        assertEquals(20, y.getInt("horde.group-combat-seconds"));
+        assertFalse(y.contains("horde.max-alive-total"));
+        assertFalse(y.contains("horde.min-per-player-wave"));
+        assertEquals("abc", y.getString("horde.custom"));
+        assertEquals(result.text(), ConfigUpdater.merge(result.text(), bundled).text());
+        var custom = ConfigUpdater.merge(old.replace("player: 40", "player: 29"), bundled);
+        assertEquals(29, load(custom.text()).getInt("horde.max-alive-per-player"));
     }
 }

@@ -81,8 +81,8 @@ public final class PlaceholderSnapshotService {
                 snap = new PlayerPlaceholderState(
                         p.getUniqueId(), p.getName(),
                         true, secs, pct,
-                        !own.died.contains(p.getUniqueId()),
-                        own.died.contains(p.getUniqueId()) ? "placeholder.disqualified" : "placeholder.eligible"
+                        !own.died.contains(p.getUniqueId()) && !own.idle(p.getUniqueId()),
+                        own.died.contains(p.getUniqueId()) || own.idle(p.getUniqueId()) ? "placeholder.disqualified" : "placeholder.eligible"
                 );
             }
             playerCache.put(p.getUniqueId(), snap);
@@ -101,7 +101,9 @@ public final class PlaceholderSnapshotService {
         }
         for (String wn : defeated) {
             BossPlaceholderSnapshot prev = bossByWorld.get(wn);
-            if (prev != null) bossByWorld.put(wn, BossPlaceholderSnapshot.defeated(prev.bossName(), prev.bossType()));
+            if (prev == null) continue;
+            if (plugin.bosses().suspended(prev.bossUuid())) bossByWorld.remove(wn);
+            else bossByWorld.put(wn, BossPlaceholderSnapshot.defeated(prev.bossName(), prev.bossType()));
         }
         bossByWorld.keySet().removeIf(k -> !live.contains(k) && !aliveBosses.containsKey(k));
     }
