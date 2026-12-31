@@ -51,7 +51,8 @@ class HordeTeamTest {
         when(scoreboard.getEntryTeam(anyString())).thenReturn(team);
         var data = mock(PersistentDataContainer.class);
         when(data.has(Keys.MOB, PersistentDataType.BYTE)).thenReturn(true);
-        when(data.get(Keys.OWNER, PersistentDataType.STRING)).thenReturn(a.getUniqueId().toString());
+        UUID owner = a.getUniqueId();
+        when(data.get(Keys.OWNER, PersistentDataType.STRING)).thenReturn(owner.toString());
         var mobs = new ArrayList<LivingEntity>();
         for (int i=0; i<50; i++) {
             var mob = mock(LivingEntity.class);
@@ -69,7 +70,7 @@ class HordeTeamTest {
         when(arrow.getShooter()).thenReturn(b);
         try (var server = mockStatic(Bukkit.class)) {
             server.when(Bukkit::getScoreboardManager).thenReturn(manager);
-            server.when(() -> Bukkit.getPlayer(a.getUniqueId())).thenReturn(a);
+            server.when(() -> Bukkit.getPlayer(owner)).thenReturn(a);
             listener.onBossDamaged(hit);
             when(hit.getDamager()).thenReturn(arrow);
             when(hit.getFinalDamage()).thenReturn(0.0);
