@@ -42,12 +42,6 @@ final class CloseHorde {
         return ring;
     }
 
-    static int quota(int free, int players, int room, int wave, int minimum) {
-        if (free <= 0 || room <= 0) return 0;
-        int share = Math.max(minimum, free / Math.max(1, players));
-        return Math.min(Math.min(free, room), Math.min(share, wave));
-    }
-
     static boolean strike(java.util.Map<java.util.UUID, Long> timers, java.util.UUID id,
                           boolean exposed, long now, long delay) {
         if (!exposed) {

@@ -1,6 +1,6 @@
 # BloodMoonPlus 1.1.0 · Invasión Carmesí
 
-La actualización usa Java 25 y mantiene la API mínima declarada de Paper 26.2. El plugin actualiza la configuración a v6 con copia previa. Conserva las decisiones de una configuración v5. En instalaciones anteriores a v5 se migran los tamaños históricos de 7 o 10 y el intervalo de 30 segundos.
+La actualización usa Java 25 y mantiene la API mínima declarada de Paper 26.2. Al actualizar a la configuración v7 se guarda una copia previa. Los valores predeterminados de la v6 pasan de 16 a 5 en la primera oleada, de 16 a 15 en las siguientes como máximo y de 40 a 50 en solitario. Se retiran `horde.max-alive-total` y `horde.min-per-player-wave`. Se conservan los valores personalizados, sujetos a los nuevos máximos.
 
 ## Comandos
 
@@ -15,7 +15,13 @@ La actualización usa Java 25 y mantiene la API mínima declarada de Paper 26.2.
 
 ## Combate
 
-Las oleadas automáticas buscan 16 enemigos por participante cada 18 segundos con dificultad base. El límite es de 40 por jugador y 1000 en total para hordas y esbirros cargados. Los jefes tienen su propio cupo. El terreno y la ocupación pueden reducir el número real. Los lotes se alternan en grupos de hasta cuatro. La cola tiene un presupuesto de 16 intentos por tick, 8 por debajo de 18 TPS y 4 por debajo de 16 TPS. Los jefes, las habilidades y el comando dirigido a un jugador se gestionan aparte.
+Cada jugador empieza con **5, 7, 9, 11, 13 y 15** enemigos por oleada y sigue con 15. Por defecto hay una oleada cada 18 segundos. El progreso es individual y avanza cuando aparece al menos un enemigo. El terreno y los huecos disponibles pueden reducir el número real. Si nadie muere, un jugador solo acumula 5, 12, 21, 32, 45 y finalmente 50.
+
+Las hordas y los refuerzos de jefes tienen un máximo de **50 por jugador solo**. El límite baja a **35 por integrante** si dos jugadores elegibles del mismo equipo de Minecraft (`/team`) están en el mismo mundo a 12 bloques o menos en 3D y ambos han dañado criaturas de la Luna durante los últimos 20 segundos. Dos suman 70 y tres suman 105. Cada uno conserva su propio cupo. Los jefes tienen un cupo aparte.
+
+Al formar equipo, el recuento periódico retira el exceso sin botín en unos dos segundos. Al separarse o dejar de combatir, el cupo vuelve a 50 y las oleadas siguientes lo rellenan gradualmente. El radio y la ventana de combate se ajustan con `horde.group-radius` y `horde.group-combat-seconds`.
+
+No hay límite global de mobs activos. Un servidor con 100 jugadores separados puede llegar a 5000 criaturas del evento. Vigila los TPS con `/luna debug`. La cola admite un lote pendiente por participante y alterna grupos de hasta cuatro. La cola tiene un presupuesto de 16 intentos por tick, 8 por debajo de 18 TPS y 4 por debajo de 16 TPS. Los jefes, las habilidades y el comando dirigido a un jugador se gestionan aparte.
 
 La horda terrestre busca suelo seco a 3–4 bloques. Al nadar o ir en barco se permite una orilla desde 1,5 bloques. Si no existe un lugar válido, una cuenta regresiva avisa de los rayos cada tres segundos. Cada impacto aplica 12 puntos de daño base. `horde.water-lightning.damage: 0` desactiva el daño. El daño final depende del equipo y de otros plugins.
 

@@ -1,14 +1,11 @@
 # ============================================================
 #  BloodMoonPlus - configuración principal
 #
-#  ACTUALIZACIONES: este archivo NO se sobrescribe al actualizar el plugin. Al
-#  arrancar se AÑADEN las claves nuevas de esta versión (cleanup, items,
-#  discord… con sus comentarios) al final de su sección, y antes se guarda un
-#  config.yml.pre-vN.bak. Tus valores, tus comentarios y tus claves propias no
-#  se tocan nunca. `config-version` marca la versión del archivo: con el mismo
-#  número o mayor no se añade nada (súbelo a mano si quieres congelarlo).
+#  Al actualizar se guarda una copia config.yml.pre-vN.bak, se añaden claves,
+#  se migran valores predeterminados y se retiran los límites obsoletos.
+#  Si config-version ya está al día, se conserva el archivo sin cambios.
 # ============================================================
-config-version: 6
+config-version: 7
 
 # Mundos donde ocurre el evento (si un horario no define los suyos).
 worlds:
@@ -177,7 +174,7 @@ difficulty:
     health: 1.0          # vida de los mobs
     damage: 1.0          # daño de los mobs
     speed: 0.1           # velocidad
-    horde-size: 1.0      # tamaño de la oleada (limitado por horde.wave-max-size)
+    horde-size: 1.0      # refuerzos de SUMMON (hasta 15 por invocación)
     spawn-speed: 0.5     # frecuencia de oleadas
     loot-chance: 0.25    # probabilidad base de que un mob suelte loot
     rarity-luck: 0.5     # sube el peso de las rarezas marcadas luck-affected
@@ -188,11 +185,12 @@ difficulty:
 horde:
   enabled: true
   interval-seconds: 18
-  base-size: 16                # Máximo disponible si hay suficiente terreno seco.
-  wave-max-size: 16
-  max-alive-total: 1000        # Límite compartido de hordas y esbirros.
-  min-per-player-wave: 2       # Sujeto a ambos límites y a los huecos disponibles.
-  max-alive-per-player: 40
+  base-size: 5                 # Cada oleada personal que genera mobs suma 2 a la siguiente.
+  wave-max-size: 15            # Máximo 15 por jugador y oleada.
+  max-alive-per-player: 50     # Incluye refuerzos de los jefes.
+  max-alive-per-group-member: 35
+  group-radius: 12             # Mismo equipo de /team y mundo, distancia 3D en bloques.
+  group-combat-seconds: 20     # Ambos deben haber dañado criaturas de la Luna recientemente.
   spawn-distance: { min: 3, max: 4 } # Máximo 4 en 3D. Al nadar se admite orilla desde 1.5.
   water-lightning:
     interval-seconds: 3        # Espera inicial y entre rayos sin orilla seca.

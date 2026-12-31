@@ -238,9 +238,7 @@ public final class BossManager {
         }
     }
 
-    /** Un jefe no aparece al vencer su horario: queda en la cola de la sesión y sale al inicio de
-     *  la siguiente oleada, que reserva su hueco en el pozo. Así jefes y esbirros se reparten en
-     *  las oleadas en lugar de caer a mitad de tick. */
+    /** Los jefes programados esperan al inicio de la siguiente oleada. */
     void tickSpawns(EventManager.Session s, long now) {
         if (s.pendingBosses.isEmpty()) return;
         Iterator<Pending> it = s.pendingBosses.iterator();
@@ -401,8 +399,6 @@ public final class BossManager {
         // Etiqueta para que el datapack anti-Wither exima a los jefes de la Luna de Sangre.
         le.addScoreboardTag(EventManager.BOSS_TAG);
         le.addScoreboardTag(EventManager.HORDE_TAG);
-        // El jefe no ocupa el pozo ni el techo de 40 (tiene su cupo propio y prioritario), así que
-        // no suma nada aquí: solo sus esbirros, que nacen por spawnMinion.
         track(new Instance(le.getUniqueId(), d, difficulty, world, mythicSpawned));
         return true;
     }
@@ -530,7 +526,6 @@ public final class BossManager {
     private boolean spawnMini(Location loc, int fuseSec, double power, Player victim) {
         World w = loc.getWorld();
         if (w == null) return false;
-        // El pozo manda también aquí: con el presupuesto lleno no nace otra cría.
         if (!plugin.events().room(victim) || !EventManager.fits(loc, EntityType.CREEPER)) return false;
         org.bukkit.entity.Creeper c = w.spawn(loc, org.bukkit.entity.Creeper.class);
         if (!c.isValid()) return false;
@@ -554,7 +549,7 @@ public final class BossManager {
         c.addScoreboardTag(EventManager.HORDE_TAG);
         c.addScoreboardTag(MINION_TAG);
         // Ocupa su hueco al nacer, sin esperar al resync de countHordeAlive.
-        plugin.events().countInPool(c, victim);
+        plugin.events().countMinion(c, victim);
         return true;
     }
 
@@ -576,9 +571,10 @@ public final class BossManager {
                 try {
                     type = EntityType.valueOf((a.args().length > 1 ? a.args()[1] : "ZOMBIE").trim().toUpperCase(Locale.ROOT));
                 } catch (IllegalArgumentException e) { return false; }
-                int n = Math.max(1, (int) Math.round(count * plugin.scaled(bi.diff, "horde-size")));
+                int n = Math.clamp(Math.round(count * plugin.scaled(bi.diff, "horde-size")), 1, 15);
                 for (int i = 0; i < n; i++) {
                     Player victim = near.get(rnd.nextInt(near.size()));
+                    if (!plugin.events().room(victim)) continue;
                     Location loc = plugin.events().nearPlayer(victim, type);
                     if (loc != null) plugin.events().spawnMinion(loc, type, bi.diff, victim);
                 }
@@ -801,13 +797,11 @@ public final class BossManager {
                 // decenas de creepers cargados y cada uno explota con su propio barrido.
                 int room = MAX_MINIONS - minionsAlive(boss);
                 if (room <= 0) return true; // ya está a tope: se reinicia la recarga sin spamear
-                // Sin hueco en el pozo tampoco se invoca: se espera a la próxima recarga en vez
-                // de reintentar cada tick con su búsqueda de suelo.
-                if (plugin.events().poolFull()) return true;
                 count = Math.min(count, room);
                 int spawned = 0;
                 for (int i = 0; i < count; i++) {
                     Player victim = near.get(rnd.nextInt(near.size()));
+                    if (!plugin.events().room(victim)) continue;
                     Location loc = plugin.events().nearPlayer(victim);
                     if (loc == null) continue;
                     if (spawnMini(loc, fuse, power, victim)) spawned++;

@@ -25,6 +25,7 @@ final class SessionState {
         out.set("last-boss", s.lastBossName);
         out.set("last-type", s.lastBossType);
         out.set("participants", ids(s.participants));
+        s.hordes.progress().forEach((id, waves) -> out.set("horde-waves." + id, waves));
         out.set("died", ids(s.died));
         out.set("left", ids(s.leftWorld));
         out.set("inactive", ids(s.activity.inactive));
@@ -56,6 +57,11 @@ final class SessionState {
         s.lastBossName = in.getString("last-boss", "");
         s.lastBossType = in.getString("last-type", "NONE");
         readIds(in, "participants", s.participants);
+        var waves = in.getConfigurationSection("horde-waves");
+        if (waves != null) for (String id : waves.getKeys(false)) {
+            try { s.hordes.restore(UUID.fromString(id), waves.getInt(id)); }
+            catch (IllegalArgumentException ignored) { /* ignorar UUID inválido */ }
+        }
         readIds(in, "died", s.died);
         readIds(in, "left", s.leftWorld);
         readIds(in, "inactive", s.activity.inactive);

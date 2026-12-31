@@ -59,12 +59,9 @@ public final class EventManager {
         public final Map<UUID, Long> joinedAtMs = new HashMap<>();
         public final Map<UUID, Integer> kills = new HashMap<>();
         final List<BossManager.Pending> pendingBosses = new ArrayList<>();
-        /** Jefes cuyo horario ya venció y esperan a la próxima oleada, donde se invocan con su
-         *  hueco reservado en el pozo. */
+        /** Jefes pendientes de la próxima oleada. */
         final List<String> dueBosses = new ArrayList<>();
-        /** Mobs de la Luna vivos en este mundo (horda + esbirros de jefe). Es lo que suma al pozo
-         *  compartido de horde.max-alive-total; los jefes NO, que tienen cupo propio. Lo
-         *  resincroniza countHordeAlive cada ~2 s. */
+        final HordeLimits.State hordes = new HordeLimits.State();
         final Map<UUID, Long> lastHeal = new HashMap<>();
         final Map<UUID, Long> absent = new HashMap<>();
         int aliveTotal;
@@ -136,11 +133,6 @@ public final class EventManager {
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final Map<Dimension,List<MobDef>> rosters = new EnumMap<>(Dimension.class);
     private List<MobDef> roster(World world) { return rosters.get(Dimension.of(world)); }
-    /** Mobs de la horda vivos POR JUGADOR (clave = UUID del dueño), esbirros incluidos y jefes
-     *  excluidos (tienen cupo propio). Es el cupo
-     *  real del evento: lo ajustan spawn/onHordeMobKilled y lo reconstruye countHordeAlive desde
-     *  las entidades del mundo cada ~2 s, así que una oleada no necesita recorrer entidades. */
-    private final Map<UUID, Integer> aliveByPlayer = new HashMap<>();
     /** Mundos cuyo evento ya terminó (o cuyo mundo se descargó a mitad) y en los que puede quedar
      *  horda en chunks SIN cargar. removeTagged() solo ve entidades de chunks cargados, así que los
      *  mobs de una zona descargada sobrevivían al final del evento y volvían a atacar al pasar por
@@ -151,14 +143,9 @@ public final class EventManager {
     /** event.global: el evento cubre TODOS los mundos cargados, no solo los de la lista. */
     private boolean globalMode = true;
     private double waveInterval, minDist, maxDist, firstWaveDelay;
-    private int waveMaxSize;
+    private HordeLimits limits = new HordeLimits(5, 15, 50, 35, 12, 20);
     private long waterDelay;
     private double waterDamage;
-    /** baseSize = mobs por jugador en la 1ª oleada; maxPerPlayer = techo individual dentro del
-     *  pozo; maxAliveTotal = pozo compartido por todos los mundos con evento activo. */
-    private int baseSize, maxPerPlayer, maxAliveTotal;
-    /** Cuota mínima deseada, siempre sujeta a ambos límites. */
-    private int minPerWave;
     private boolean reqArmor, lockNight, clearWeather, removeOnEnd, rewardOnStop;
     private int reqPieces;
     private List<String> reqMaterials = List.of();
@@ -180,11 +167,9 @@ public final class EventManager {
         FileConfiguration c = plugin.getConfig();
         hordeEnabled = c.getBoolean("horde.enabled", true);
         waveInterval = c.getDouble("horde.interval-seconds", 18);
-        baseSize = c.getInt("horde.base-size", 16);
-        waveMaxSize = Math.max(1, c.getInt("horde.wave-max-size", 16));
-        maxAliveTotal = Math.max(1, c.getInt("horde.max-alive-total", 1000));
-        maxPerPlayer = Math.max(1, c.getInt("horde.max-alive-per-player", 40));
-        minPerWave = Math.max(1, c.getInt("horde.min-per-player-wave", 2));
+        limits = new HordeLimits(c.getInt("horde.base-size", 5), c.getInt("horde.wave-max-size", 15),
+                c.getInt("horde.max-alive-per-player", 50), c.getInt("horde.max-alive-per-group-member", 35),
+                c.getInt("horde.group-radius", 12), c.getInt("horde.group-combat-seconds", 20));
         minDist = Math.clamp(c.getDouble("horde.spawn-distance.min", 3), 1.5, 3);
         maxDist = Math.clamp(c.getDouble("horde.spawn-distance.max", 4), minDist + .5, 4);
         waterDelay = Math.max(1, c.getInt("horde.water-lightning.interval-seconds", 3)) * 1000L;
@@ -656,11 +641,7 @@ public final class EventManager {
         return w != null && removeOnEnd && sweepWorlds.contains(w.getName()) && !sessions.containsKey(w.getName());
     }
 
-    /** Borra los restos etiquetados de un chunk recién cargado en un mundo ya terminado. Se hace
-     *  aquí y no en el listener para liberar también el cupo del dueño: removeTagged() limpia esas
-     *  cuotas, y si este camino no lo hiciera el jugador seguiría con el cupo gastado en mobs que
-     *  ya no existen hasta el siguiente resync. Un jefe vivo se respeta (lo gestiona BossManager).
-     *  Devuelve cuántas entidades se borraron. */
+    /** Borra restos de eventos terminados al cargar el chunk y respeta los jefes vivos. */
     public int sweepChunk(Chunk chunk) {
         if (chunk == null) return 0;
         int n = 0;
@@ -677,8 +658,6 @@ public final class EventManager {
             }
             if (!isTagged(ent)) continue;
             if (plugin.bosses().isBoss(ent)) continue;
-            UUID owner = ownerOf(ent);
-            if (owner != null) aliveByPlayer.computeIfPresent(owner, (id, v) -> v > 1 ? v - 1 : null);
             ent.remove();
             n++;
         }
@@ -823,6 +802,7 @@ public final class EventManager {
         // Una sola copia de la lista por tick: antes se pedía 6 veces (participantes, tres
         // sonidos ambientales, niebla y barra) y cada llamada recorre los jugadores del mundo.
         List<Player> players = w.getPlayers();
+        refreshGroups(global, players, now);
         for (Player p : players) {
             if (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE) {
                 global.participants.add(p.getUniqueId());
@@ -1002,44 +982,27 @@ public final class EventManager {
         return false;
     }
 
-    /** ¿El pozo compartido está lleno? Lo consultan los esbirros de jefe antes de invocar, para
-     *  no pasarse del techo ni siquiera entre dos resyncs. Los jefes no lo miran: son prioritarios. */
-    public boolean poolFull() { return poolAlive() >= maxAliveTotal; }
-
-    /** Suma al pozo un esbirro que no pasó por {@link #spawn}: la cría de SWARM la crea BossManager
-     *  directamente con World#spawn. Así ocupa su hueco en el mismo instante en que aparece y no
-     *  hay que esperar al resync de countHordeAlive. Un mundo sin sesión no suma nada. */
-    public void countInPool(Entity mob, Player target) {
+    /** SWARM crea la cría directamente, sin pasar por spawn. */
+    public void countMinion(Entity mob, Player target) {
         if (mob == null) return;
         Session s = session(mob.getWorld());
         if (s != null) {
             s.aliveTotal++;
             mob.getPersistentDataContainer().set(Keys.OWNER, PersistentDataType.STRING, target.getUniqueId().toString());
-            aliveByPlayer.merge(target.getUniqueId(), 1, Integer::sum);
+            s.hordes.spawned(target.getUniqueId());
         }
     }
 
     /** Mobs de la Luna vivos en TODOS los mundos con evento activo (horda + esbirros; los jefes
      *  tienen su cupo propio).
      *  Un mundo sin sesión no aporta nada: sus entidades no son del evento. */
-    int poolAlive() {
+    int activeMobs() {
         int n = 0;
         for (Session s : sessions.values()) n += s.aliveTotal;
         return n;
     }
 
-    /** Elegibles de todos los mundos con evento: el pozo se reparte entre todos ellos para que
-     *  ningún mundo ni jugador acapare el hueco. */
-    int poolEligible() {
-        int n = 0;
-        for (Session s : sessions.values()) {
-            for (Player p : s.world.getPlayers()) if (eligible(p, s)) n++;
-        }
-        return n;
-    }
-
-    /** Invoca los jefes que vencieron su horario. No compiten por el pozo de la horda: su cupo es
-     *  propio y prioritario, así que un pozo lleno no los deja esperando turno. */
+    /** Los jefes tienen su propio cupo. */
     private void spawnQueuedBosses(Session s) {
         if (s.dueBosses.isEmpty()) return;
         List<String> queue = new ArrayList<>(s.dueBosses);
@@ -1062,6 +1025,11 @@ public final class EventManager {
         final int phase;
         int remaining;
         boolean started;
+
+        void markStarted() {
+            if (!started) session.hordes.started(player);
+            started = true;
+        }
         private boolean groundStarted;
 
         boolean canIntercept(boolean noGround) {
@@ -1085,8 +1053,8 @@ public final class EventManager {
     }
 
     String debug() {
-        return String.format(Locale.ROOT, "TPS %.1f · %d/%d criaturas · %d lotes · %d intentos/tick · %d mundos",
-                Bukkit.getTPS()[0], poolAlive(), maxAliveTotal, queue.size(), budget(), sessions.size());
+        return String.format(Locale.ROOT, "TPS %.1f · %d criaturas · solo %d · equipo %d por jugador · %d lotes · %d intentos/tick · %d mundos",
+                Bukkit.getTPS()[0], activeMobs(), limits.solo(), limits.grouped(), queue.size(), budget(), sessions.size());
     }
 
     private int budget() {
@@ -1097,8 +1065,27 @@ public final class EventManager {
         return Bukkit.getTPS()[0] >= plugin.getConfig().getDouble("invasion.particles-min-tps", 18);
     }
 
+    void recordCombat(Player player) {
+        Session s = session(player.getWorld());
+        if (s != null) s.hordes.hit(player.getUniqueId(), System.currentTimeMillis());
+    }
+
+    private void refreshGroups(Session s, List<Player> players, long now) {
+        List<HordeLimits.Fighter> fighters = new ArrayList<>();
+        for (Player player : players) {
+            UUID id = player.getUniqueId();
+            if (!s.hordes.fighting(id, now, limits) || !eligible(player, s)) continue;
+            var team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(player.getName());
+            if (team == null) continue;
+            Location at = player.getLocation();
+            fighters.add(new HordeLimits.Fighter(id, team.getName(), at.getX(), at.getY(), at.getZ()));
+        }
+        s.hordes.regroup(fighters, now, limits);
+    }
+
     boolean room(Player p) {
-        return !poolFull() && aliveByPlayer.getOrDefault(p.getUniqueId(), 0) < maxPerPlayer;
+        Session s = session(p.getWorld());
+        return s == null || s.hordes.room(p.getUniqueId(), limits) > 0;
     }
 
     // El comando dirigido conserva su resultado inmediato. Las oleadas completas van a la cola.
@@ -1123,22 +1110,20 @@ public final class EventManager {
                 phase = InvasionRules.phase(s.waveCount);
             plugin.progress.wave(s, phase, targets);
         }
-        int size = Math.max(1, Math.min(waveMaxSize,
-                (int) Math.round(baseSize * plugin.scaled(s.difficulty, "horde-size"))));
-        int free = maxAliveTotal - poolAlive();
-        int eligible = Math.max(1, poolEligible());
+        if (!automatic) refreshGroups(s, s.world.getPlayers(), System.currentTimeMillis());
+        // Un lote pendiente por participante evita acumular deuda si bajan los TPS.
+        Set<UUID> waiting = new HashSet<>();
+        for (Batch pending : queue) if (pending.session == s) waiting.add(pending.player);
         Collections.shuffle(targets);
         int queued = 0;
         for (Player p : targets) {
-            int left = maxPerPlayer - aliveByPlayer.getOrDefault(p.getUniqueId(), 0);
-            int amount = CloseHorde.quota(free, eligible, left, size, minPerWave);
+            if (waiting.contains(p.getUniqueId())) continue;
+            int amount = s.hordes.next(p.getUniqueId(), limits);
             if (amount == 0) continue;
             Batch b = new Batch(s, p.getUniqueId(), amount, phase);
             if (only != null) return produce(b, p, amount);
-            if (queue.size() >= maxAliveTotal) break;
             queue.addLast(b);
             queued += amount;
-            free -= amount;
         }
         return queued;
     }
@@ -1175,7 +1160,7 @@ public final class EventManager {
         int made = 0;
         if (b.canIntercept(b.sites.isEmpty()) && plugin.getConfig().getBoolean("invasion.anti-shelter", true)
                 && plugin.mutations.intercept(p, s, b.sites.isEmpty())) {
-            b.started = true;
+            b.markStarted();
             b.remaining--;
             made++;
             limit--;
@@ -1201,7 +1186,7 @@ public final class EventManager {
             b.remaining--;
             made++;
             if (!b.started) {
-                b.started = true;
+                b.markStarted();
                 if (particles()) p.spawnParticle(Particle.DUST, loc, 8, .3, .4, .3, .05,
                         new Particle.DustOptions(switch (dimension) {
                             case NETHER -> org.bukkit.Color.ORANGE;
@@ -1303,14 +1288,9 @@ public final class EventManager {
         return type.isAir() || type == Material.SHORT_GRASS || type == Material.TALL_GRASS;
     }
 
-    /** Mob de refuerzo (invocaciones de jefes): usa la definición de la horda si existe.
-     *  Respeta el pozo: con el presupuesto lleno el jefe no invoca más, así los esbirros que ya
-     *  tiene ocupan el techo hasta que muera. */
+    /** Los refuerzos también consumen cupo del jugador al que atacan. */
     public LivingEntity spawnMinion(Location loc, EntityType type, double diff, Player target) {
-        if (poolFull()) return null;
-        // Los esbirros también ocupan el techo del jugador: sin esto un jefe con SUMMON podía
-        // añadir cientos de mobs por encima de los 40 aunque la horda ya estuviera a tope.
-        if (target != null && aliveByPlayer.getOrDefault(target.getUniqueId(), 0) >= maxPerPlayer) return null;
+        if (target == null || !room(target)) return null;
         if (!Dimension.of(loc.getWorld()).accepts(type)) return null;
         for (MobDef d : roster(loc.getWorld())) {
             if (d.type() == type) {
@@ -1320,9 +1300,7 @@ public final class EventManager {
         return spawn(loc, type, 0, 1, 1, (Component) null, Map.of(), 1, diff, null, target);
     }
 
-    /** Jefe del evento: parsea el nombre una vez y lo invoca con su cupo propio. Ni el techo de 40
-     *  por jugador ni el pozo global lo frenan (es prioritario); sus esbirros, en cambio, nacen por
-     *  spawnMinion y sí cuentan dentro de los 40. */
+    /** El jefe tiene su propio cupo. */
     public LivingEntity spawnBoss(Location loc, EntityType type, double health, double dmg, double speed, String name,
                                   Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table, Player target) {
         return spawn(loc, type, health, dmg, speed, name == null ? null : Util.mini(name),
@@ -1337,11 +1315,8 @@ public final class EventManager {
     private LivingEntity spawn(Location loc, EntityType type, double health, double dmg, double speed, Component display,
                                Map<EquipmentSlot, Material> equip, double equipChance, double diff, String table,
                                Player target, boolean boss) {
-        // Techo duro del evento en el ÚNICO punto por el que nacen la horda y los esbirros (SUMMON
-        // y SWARM). Los JEFES quedan fuera: tienen cupo propio y prioritario, así que ni el pozo ni
-        // el techo de 40 los bloquean ni los descuentan.
         Session sess = session(loc.getWorld());
-        if (!boss && sess != null && (poolFull() || target != null && !room(target))) return null;
+        if (!boss && sess != null && (target == null || !sess.world.equals(target.getWorld()) || !room(target))) return null;
         Entity ent;
         try {
             ent = loc.getWorld().spawnEntity(loc, type);
@@ -1358,12 +1333,9 @@ public final class EventManager {
         }
         if (!(ent instanceof LivingEntity le) || !le.isValid()) { ent.remove(); return null; }
 
-        // Suma al pozo del evento solo si el mundo tiene una sesión: un mob invocado a mano fuera
-        // de evento no consume presupuesto. El cupo del dueño se lleva aquí, en el punto de
-        // spawn, para que los esbirros de un jefe también ocupen su hueco en el techo de 40.
         if (sess != null && !boss) {
             sess.aliveTotal++;
-            if (target != null) aliveByPlayer.merge(target.getUniqueId(), 1, Integer::sum);
+            sess.hordes.spawned(target.getUniqueId());
         }
 
         var pdc = le.getPersistentDataContainer();
@@ -1491,11 +1463,10 @@ public final class EventManager {
         long expiry = 1000L * Math.max(5, plugin.getConfig().getInt("invasion.orphan-seconds", 45));
         Set<UUID> missing = new HashSet<>();
         Session active = session(w);
-        int total = 0;
+        if (active != null) refreshGroups(active, w.getPlayers(), now);
         Map<UUID, Integer> owned = new HashMap<>();
         for (LivingEntity le : w.getLivingEntities()) {
             if (le.isDead() || !le.isValid() || !isTagged(le)) continue;
-            // El jefe no ocupa ni el pozo ni el techo de 40: tiene su cupo propio.
             if (le.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) continue;
             UUID owner = ownerOf(le);
             Player holder = owner == null ? null : Bukkit.getPlayer(owner);
@@ -1503,24 +1474,22 @@ public final class EventManager {
                 missing.add(owner);
                 if (now - active.absent.computeIfAbsent(owner, k -> now) >= expiry) {
                     le.remove();
-                    if (holder == null) aliveByPlayer.remove(owner);
                     continue;
                 }
             }
+            // Al formar equipo o recargar chunks, retirar el exceso sin muertes ni botín.
+            if (active != null && owner != null && owned.getOrDefault(owner, 0) >= active.hordes.limit(owner, limits)) {
+                le.remove();
+                continue;
+            }
             if (active != null && holder != null) plugin.mutations.pulse(le, holder);
-            total++;
             n++;
             if (owner != null) owned.merge(owner, 1, Integer::sum);
         }
-        // Los jugadores del mundo se resincronizan con lo que hay de verdad: así un mob muerto,
-        // despawnado o transformado no deja el cupo inflado para siempre. El pozo del mundo se
-        // reajusta igual (jefes y esbirros incluidos).
-        Session s = session(w);
-        if (s != null) { s.aliveTotal = total; s.absent.keySet().retainAll(missing); }
-        for (Player p : w.getPlayers()) {
-            Integer count = owned.get(p.getUniqueId());
-            if (count == null) aliveByPlayer.remove(p.getUniqueId());
-            else aliveByPlayer.put(p.getUniqueId(), count);
+        if (active != null) {
+            active.aliveTotal = n;
+            active.absent.keySet().retainAll(missing);
+            active.hordes.recount(owned);
         }
         return n;
     }
@@ -1537,42 +1506,29 @@ public final class EventManager {
         }
     }
 
-    /** Baja de un mob de la horda o de un jefe: devuelve el hueco al pozo y descuenta el cupo
-     *  de su dueño. El hueco NO se rellena al instante: lo repone la siguiente oleada, de forma
-     *  progresiva. Lo llama EventListener en EntityDeathEvent. */
+    /** El hueco que deja una baja se repone en la siguiente oleada. */
     public void onHordeMobKilled(LivingEntity mob) {
-        // La muerte de un jefe no devuelve hueco: nunca ocupó el pozo ni el cupo de 40.
         if (mob.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) return;
         Session s = session(mob.getWorld());
-        if (s != null && s.aliveTotal > 0) s.aliveTotal--;
-
+        if (s == null) return;
+        if (s.aliveTotal > 0) s.aliveTotal--;
         UUID owner = ownerOf(mob);
-        Player current = owner == null ? null : Bukkit.getPlayer(owner);
-        if (current != null && !current.getWorld().equals(mob.getWorld())) return;
-        if (owner == null) return;
-        int alive = aliveByPlayer.getOrDefault(owner, 0);
-        if (alive <= 1) aliveByPlayer.remove(owner);
-        else aliveByPlayer.put(owner, alive - 1);
+        if (owner != null) s.hordes.died(owner);
     }
 
     public int removeTagged(World w) {
         queue.removeIf(batch -> batch.session.world == w);
         int n = 0;
-        Set<UUID> owners = new HashSet<>();
         for (LivingEntity le : w.getLivingEntities()) {
             if (!isTagged(le) || plugin.bosses().isBoss(le)) continue;
-            UUID owner = ownerOf(le);
-            if (owner != null) owners.add(owner);
             le.remove();
             n++;
         }
-        // Sin mobs vivos tampoco quedan cupos de esos jugadores ni hueco ocupado en el pozo.
-        for (UUID id : owners) {
-            Player owner = Bukkit.getPlayer(id);
-            if (owner == null || w.equals(owner.getWorld())) aliveByPlayer.remove(id);
-        }
         Session s = session(w);
-        if (s != null) s.aliveTotal = 0;
+        if (s != null) {
+            s.aliveTotal = 0;
+            s.hordes.recount(Map.of());
+        }
         return n;
     }
 

@@ -16,17 +16,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Puesta al día EN SITIO de config.yml: los servidores que ya tienen el archivo reciben las
- * claves nuevas ({@code cleanup}, {@code items.migrate-on-join}, {@code discord}…) sin que el
- * plugin sobrescriba nada de lo que el admin ya ajustó.
- *
- * <p>Funciona como la puesta al día de items.yml: al arrancar se comparan las claves del
- * config.yml del JAR con las del servidor y se AÑADEN las que faltan al final de su sección,
- * con sus comentarios. Los valores existentes, los comentarios del admin, el orden y el resto
- * del archivo no se tocan. Antes de escribir queda un {@code config.yml.pre-vN.bak}.
- *
- * <p>El resultado se valida antes de guardarlo: si algún valor del servidor cambiara o el YAML
- * quedara inválido, no se escribe nada y se avisa en consola.
+ * Añade claves nuevas y migra los valores históricos reconocidos. Conserva los demás
+ * ajustes del servidor, valida el YAML y guarda una copia antes de escribir.
  *
  * <p>{@code config-version: N} marca la versión de claves del archivo. Mientras sea igual o mayor
  * que la de esta build no se vuelve a tocar, así que puedes editar el archivo a mano sin que las
@@ -36,7 +27,7 @@ final class ConfigUpdater {
 
     /** Versión del juego de claves de config.yml que trae esta build. Súbela cuando añadas
      *  claves nuevas al config.yml del JAR. */
-    static final int CONFIG_CONTENT_VERSION = 6;
+    static final int CONFIG_CONTENT_VERSION = 7;
 
     /** Valores por defecto que esta build sube cuando el servidor aún tiene el anterior EXACTO
      *  (clave → {valor viejo, valor nuevo}). Si el admin ya lo cambió, no se toca: así un servidor
@@ -110,8 +101,7 @@ final class ConfigUpdater {
         if (!result.promoted().isEmpty()) {
             msg.append("; valores al día: ").append(String.join(", ", result.promoted()));
         }
-        plugin.getLogger().info(msg + ". Copia anterior: " + backup.getName()
-                + ". Tus valores y comentarios siguen intactos.");
+        plugin.getLogger().info(msg + ". Copia anterior: " + backup.getName());
     }
 
     // ------------------------------------------------------------------ fusión
@@ -150,7 +140,20 @@ final class ConfigUpdater {
             return null;
         }
         // Desde v5, 10 o 30 ya son ajustes explícitos del administrador.
-        if (userVersion < 5) lines = promoteDefaults(lines, promoted);
+        if (userVersion < 5) promoteDefaults(lines, promoted, PROMOTED_DEFAULTS, true);
+        if (userVersion < 7 && theirs.containsKey("horde.max-alive-per-group-member")) {
+            promoteDefaults(lines, promoted, Map.of(
+                    "horde.base-size", new int[]{16, 5},
+                    "horde.wave-max-size", new int[]{16, 15},
+                    "horde.max-alive-per-player", new int[]{40, 50}), false);
+            for (String obsolete : List.of("horde.max-alive-total", "horde.min-per-player-wave")) {
+                Node node = parse(lines).get(obsolete);
+                if (node != null && !node.section()) {
+                    lines.remove(node.line());
+                    promoted.add(obsolete);
+                }
+            }
+        }
         if (added.isEmpty() && promoted.isEmpty()) return new Result(userText, List.of(), List.of(), userVersion);
 
         lines = withVersion(lines, bundledVersion);
@@ -319,11 +322,11 @@ final class ConfigUpdater {
         return out;
     }
 
-    /** Sube los valores por defecto que trae esta build SOLO si el servidor conserva el valor
-     *  viejo exacto (horde.base-size / wave-max-size 7 o 10 → 16). El comentario de la línea se queda. */
-    private static List<String> promoteDefaults(List<String> lines, List<String> promoted) {
+    /** Solo cambia los valores históricos exactos y conserva los comentarios de la línea. */
+    private static void promoteDefaults(List<String> lines, List<String> promoted,
+                                        Map<String, int[]> defaults, boolean migrateDistance) {
         Map<String, Node> mine = parse(lines);
-        for (Map.Entry<String, int[]> e : PROMOTED_DEFAULTS.entrySet()) {
+        for (Map.Entry<String, int[]> e : defaults.entrySet()) {
             Node node = mine.get(e.getKey());
             if (node == null) continue;
             String line = lines.get(node.line());
@@ -338,8 +341,9 @@ final class ConfigUpdater {
                     && !(rule.length > 2 && value.equals(String.valueOf(rule[2])))) continue;
             lines.set(node.line(), line.substring(0, colon + 1) + " " + e.getValue()[1]
                     + (comment.isEmpty() ? "" : "  " + comment));
-            promoted.add(e.getKey());
+            if (!promoted.contains(e.getKey())) promoted.add(e.getKey());
         }
+        if (!migrateDistance) return;
         Node distance = mine.get("horde.spawn-distance");
         if (distance != null) {
             String line = lines.get(distance.line());
@@ -350,7 +354,6 @@ final class ConfigUpdater {
                 promoted.add("horde.spawn-distance.max");
             }
         }
-        return lines;
     }
 
     /** ¿El resultado conserva cada valor del servidor y contiene todas las claves del JAR? */

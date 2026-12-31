@@ -43,19 +43,4 @@ class InvasionRulesTest {
         assertEquals(1, InvasionRules.streak(300,200,2));
         assertEquals(1, InvasionRules.streak(100,-2,2));
     }
-
-    @Test void saturatedHordeRespectsBothLimits() {
-        int free = 1000;
-        int[] players = new int[50];
-        for (int wave=1; wave<=30; wave++) {
-            for (int p=0; p<players.length; p++) {
-                int count = CloseHorde.quota(free,50,40-players[p],16,2);
-                players[p] += count;
-                free -= count;
-                assertTrue(players[p] <= 40);
-                assertTrue(free >= 0);
-            }
-        }
-        assertEquals(0,free);
-    }
 }

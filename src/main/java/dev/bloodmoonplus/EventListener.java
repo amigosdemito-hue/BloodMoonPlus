@@ -233,20 +233,20 @@ public final class EventListener implements Listener {
         e.setCancelled(true);
     }
 
-    /** Registra el daño a jefes para repartir la recompensa. */
+    /** Cuenta golpes efectivos, incluidos proyectiles, para distinguir compañeros activos. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBossDamaged(EntityDamageByEntityEvent e) {
-        if (!plugin.bosses().isBoss(e.getEntity())) return;
-        Entity src = source(e.getDamager());
-        if (src instanceof Player p) plugin.bosses().addDamage(e.getEntity(), p, e.getFinalDamage());
+        if (!(source(e.getDamager()) instanceof Player p)) return;
+        boolean boss = plugin.bosses().isBoss(e.getEntity());
+        if (boss) plugin.bosses().addDamage(e.getEntity(), p, e.getFinalDamage());
+        if ((boss || EventManager.isTagged(e.getEntity())) && e.getFinalDamage() > 0
+                && p.getWorld().equals(e.getEntity().getWorld())) plugin.events().recordCombat(p);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(EntityDeathEvent e) {
         LivingEntity ent = e.getEntity();
         if (!EventManager.isTagged(ent)) return;
-        // Devuelve el hueco al pozo compartido y descuenta el cupo de su dueño; el hueco lo
-        // repone la siguiente oleada, no un repoblado inmediato.
         plugin.events().onHordeMobKilled(ent);
 
         if (ent.getPersistentDataContainer().has(Keys.BOSS, PersistentDataType.STRING)) {

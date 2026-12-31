@@ -1,6 +1,6 @@
 # BloodMoonPlus — Guía de Jefes y Loot
 
-**1.1.0 · [Invasión Carmesí](docs/invasion-1.1.0.md)** incorpora hordas de proximidad, diez mutaciones, misiones y una tienda. Consulta la guía para configurar las noches aleatorias y el rendimiento.
+**1.1.0 · [Invasión Carmesí](docs/invasion-1.1.0.md)** incorpora hordas de proximidad, diez mutaciones, misiones y una tienda. Cada jugador acumula hasta 50 mobs en solitario o 35 al combatir junto a compañeros de `/team`. Las oleadas suben de 5 a 15 y se elimina el límite global de mobs del evento.
 
 🌐 **Español** · [English](README.en.md)
 

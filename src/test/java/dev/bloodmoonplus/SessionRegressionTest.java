@@ -133,4 +133,19 @@ class SessionRegressionTest {
         assertEquals(3.5, saved.getDouble("world.difficulty"));
         assertEquals(2.5, saved.getDouble("end.difficulty"));
     }
+
+    @Test void splitBatchesAdvanceOnceAndOnlyProgressSurvivesRestart() throws Exception {
+        var s = session();
+        var limits = new HordeLimits(5, 15, 50, 35, 12, 20);
+        UUID id = UUID.randomUUID();
+        var batch = new EventManager.Batch(s, id, 5, 1);
+        assertEquals(5, s.hordes.next(id, limits));
+        batch.markStarted();
+        batch.markStarted();
+        assertEquals(7, s.hordes.next(id, limits));
+        s.hordes.recount(java.util.Map.of(id,50));
+        var saved = restart(s);
+        assertEquals(7, saved.hordes.next(id, limits));
+        assertEquals(50, saved.hordes.room(id, limits));
+    }
 }

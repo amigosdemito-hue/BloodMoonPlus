@@ -39,17 +39,4 @@ class CloseHordeTest {
         assertFalse(CloseHorde.strike(timers, id, false, 9000, 3000));
         assertFalse(CloseHorde.strike(timers, id, true, 10000, 3000));
     }
-
-    @Test void limits() {
-        assertEquals(16, CloseHorde.quota(1000, 50, 40, 16, 2));
-        assertEquals(1, CloseHorde.quota(1000, 50, 1, 16, 2));
-        assertEquals(0, CloseHorde.quota(1000, 50, 0, 16, 2));
-        for (int free = 0; free <= 1000; free++) {
-            int remaining = free;
-            for (int i = 0; i < 50; i++) {
-                remaining -= CloseHorde.quota(remaining, 50, 40, 16, 2);
-                assertTrue(remaining >= 0);
-            }
-        }
-    }
 }

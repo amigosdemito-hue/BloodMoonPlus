@@ -206,7 +206,8 @@ class ConfigUpdaterTest {
         YamlConfiguration y = load(r.text());
         assertEquals(true, y.getBoolean("items.migrate-on-join"));
         assertEquals(150, y.getInt("cleanup.max-projectiles-per-world"));
-        assertEquals(1000, y.getInt("horde.max-alive-total"));
+        assertFalse(y.contains("horde.max-alive-total"));
+        assertEquals(50, y.getInt("horde.max-alive-per-player"));
     }
 
     private static YamlConfiguration load(String text) {
@@ -240,5 +241,37 @@ class ConfigUpdaterTest {
         assertEquals(16, yaml.getInt("invasion.spawns-per-tick"));
         assertEquals(90, yaml.getInt("invasion.shop.hunger"));
         assertEquals(merged.text(), ConfigUpdater.merge(merged.text(), bundled).text());
+    }
+
+    @Test void v6DropsGlobalPoolAndMigratesOnlyOldDefaults() throws Exception {
+        String bundled = Files.readString(new File("src/main/resources/config.yml").toPath());
+        String old = """
+                config-version: 6
+                horde:
+                  interval-seconds: 22
+                  base-size: 16
+                  wave-max-size: 16
+                  max-alive-total: 250
+                  min-per-player-wave: 2
+                  max-alive-per-player: 40
+                  custom: abc
+                """;
+        var result = ConfigUpdater.merge(old, bundled);
+        assertNotNull(result);
+        var y = load(result.text());
+        assertEquals(7, y.getInt("config-version"));
+        assertEquals(22, y.getInt("horde.interval-seconds"));
+        assertEquals(5, y.getInt("horde.base-size"));
+        assertEquals(15, y.getInt("horde.wave-max-size"));
+        assertEquals(50, y.getInt("horde.max-alive-per-player"));
+        assertEquals(35, y.getInt("horde.max-alive-per-group-member"));
+        assertEquals(12, y.getInt("horde.group-radius"));
+        assertEquals(20, y.getInt("horde.group-combat-seconds"));
+        assertFalse(y.contains("horde.max-alive-total"));
+        assertFalse(y.contains("horde.min-per-player-wave"));
+        assertEquals("abc", y.getString("horde.custom"));
+        assertEquals(result.text(), ConfigUpdater.merge(result.text(), bundled).text());
+        var custom = ConfigUpdater.merge(old.replace("player: 40", "player: 29"), bundled);
+        assertEquals(29, load(custom.text()).getInt("horde.max-alive-per-player"));
     }
 }
